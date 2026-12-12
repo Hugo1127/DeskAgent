@@ -116,7 +116,7 @@ class TaskManager:
                     encoding="utf-8",
                 )
 
-    # 格式化任务列表摘要，供 task_list 工具返回给 Agent
+    # 格式化任务列表摘要，供 task 工具返回给 Agent
     def format_list(self) -> str:
         tasks = self.list_all()
         if not tasks:

@@ -2,7 +2,7 @@
 """
 简单端口占用脚本：绑定并监听一个 TCP 端口，直到 Ctrl+C 退出。
 
-用于测试 DeskAgent 的 system_query 工具（category='port'，查看占用进程）
+用于测试 DeskAgent 的 port-inspector skill（查看占用进程），
 以及配合 bash 工具执行 kill 命令释放端口。
 
 运行：
@@ -38,7 +38,7 @@ def main() -> int:
         return 1
 
     print(f"[占用中] {args.host}:{args.port}  (pid={os.getpid()})")
-    print(f"  可用 DeskAgent 查询：system_query(category='port', port={args.port}, proto='tcp')")
+    print("  可用 DeskAgent 查询：加载 port-inspector skill（按平台执行 netstat / lsof / ss）")
     print("  按 Ctrl+C 释放端口退出")
     try:
         while True:

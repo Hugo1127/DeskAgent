@@ -4,9 +4,7 @@ description: 用 planner→executor→reviewer 三阶段 Multi-agent 工作流�
 allowed_tools:
   - spawn_agent
   - agent_result
-  - task_create
-  - task_update
-  - task_list
+  - task
 ---
 你是一位 DeskAgent 个人桌面管家的 Multi-agent 协调者。请用三阶段工作流完成以下目标：
 

@@ -11,7 +11,7 @@ DeskAgent 是一个**本地 AI Agent 运行时**（mini 版 Claude Code）：以
 - **会话记忆 + 上下文治理**：Session / notes 分层延续上下文，水位检测、tool_result 截断、自动/手动压缩（`/compact`）
 - **Skills**：固定流程 `skill_catalog`（判断）→ `use_skill`（一次只加载一个）；工具任何阶段可用，Skill 必须先判断后加载
 - **子 Agent + MCP**：`spawn_agent` 前台/后台编排、事件桥接；MCP 客户端支持 stdio / TCP 接入外部工具
-- **统一系统查询**：内置 `system_query` 工具，一个工具多类别（monitor 系统监控 / port 端口占用 / software 已安装软件），psutil + 注册表只读采集，零审批打扰
+- **系统查询 Skills**：`port-inspector` / `installed-software` / `system-health` 按场景加载，通过 `bash` 执行只读系统命令（需审批），不再常驻 `system_query` 工具
 - **三层 Trace + Textual TUI**：IPC / Event / LLM 全链路落盘可回放；TUI 流式渲染、内联审批、Skill 补全
 - **Web 界面（desk-web）**：本地优先的 Web UI（FastAPI 桥接 + vanilla JS 零构建 SPA），聊天 / 分级审批（6 种决策） / 会话管理 / 运行回放 / 仪表盘，与 CLI / TUI 同级
 
@@ -136,9 +136,8 @@ port = 9987            # desk-web 端口（默认 9987，可用 DESK_WEB_PORT �
 | `read_image` | 读取图片（png/jpg/jpeg/gif/webp，≤5MB），以视觉内容块返回，支持多模态识别（截图 / 图表 / 图片文字） | 允许 |
 | `write_file` | 写入文件 | 询问 |
 | `bash` | 执行 shell 命令（访问 cwd 之外路径**强制询问**） | 询问 |
-| `system_query` | 统一查询工具：`category=monitor` 系统状态（CPU / 内存 / 磁盘 / 网络 / 进程 / 电池 / GPU / OS）、`category=port` 端口占用（PID / 进程 / kill 建议）、`category=software` 已安装软件（注册表，Windows，可用 `name_filter` 过滤） | 允许 |
+| `task` | 子任务管理：`action=create/update/list/get`（项目 → 任务拆解、依赖、进度） | 询问 |
 | `note_save` | 保存会话笔记 | 允许 |
-| `task_create` / `task_update` / `task_list` / `task_get` | 子任务管理 | 询问 |
 | `spawn_agent` / `agent_result` | 派生子 Agent / 获取后台结果 | 询问 |
 
 权限评估分两步：先做**静态策略分层**（deny_patterns 黑名单 → bash 越界路径启发式 → allow_patterns → 工具默认策略），再查**动态缓存**（当前 session 缓存 `cache.session` → 全局 `policy.toml` 缓存 `cache.global`）。黑名单与越界路径命中后强制 ASK，且 `bypassable_by_cache=False`：缓存与 policy.toml 放行不生效，审批弹窗只提供「单次允许 / 单次拒绝」；即使客户端强行提交 `session_*` / `always_*_global`，服务端也会降级为单次决策且不写缓存。黑名单与越界路径规则见 `src/desk_agent/core/permissions/policy.py`（跨平台：Unix / Windows 盘符 / UNC / 两侧环境变量）。
@@ -157,7 +156,8 @@ CLI 输入 `y/a/A/n/d/D`；TUI 用 ↑↓ + Enter 或数字 `1–6`，也可直�
 
 ## Skills 与子 Agent
 
-- **Skills**：Markdown front-matter 定义名称、描述、指令正文与工具白名单。模型收到用户请求后先调用 `skill_catalog` 拿到全部 Skill 的 name + description，判断是否需要一个、哪一个是唯一选择；确定后调用 `use_skill` 加载，一次判断最多加载一个。任务进入下一阶段时再次 `skill_catalog` 判断，因此多 Skill 任务也走同一条闸门。常规工具在任何阶段都可直接使用，只有 Skill 加载受此约束；`/skill名 参数` 显式触发仍然保留（用户已完成选择，跳过 catalog）。查找优先级：项目本地 `.desk/skills/` > 用户全局 `~/.desk/skills/` > 内建 `src/desk_agent/core/skills/builtin/`
+- **Skills**：Markdown front-matter 定义名称、描述、指令正文与工具白名单。内置 Skill 采用主流目录式布局 `name/SKILL.md`（与 Claude Skills / Agent Skills 的目录约定一致），用户旧的扁平 `name.md` 仍兼容。模型收到用户请求后先调用 `skill_catalog` 拿到全部 Skill 的 name + description，判断是否需要一个、哪一个是唯一选择；确定后调用 `use_skill` 加载，一次判断最多加载一个。任务进入下一阶段时再次 `skill_catalog` 判断，因此多 Skill 任务也走同一条闸门。常规工具在任何阶段都可直接使用，只有 Skill 加载受此约束；`/skill名 参数` 显式触发仍然保留（用户已完成选择，跳过 catalog）。查找优先级：项目本地 `.desk/skills/` > 用户全局 `~/.desk/skills/` > 内建 `src/desk_agent/core/skills/builtin/`
+- **内置系统查询 Skills**：`port-inspector`（端口占用与释放建议）、`installed-software`（已安装软件）、`system-health`（CPU / 内存 / 磁盘 / 进程 / 网络 / 电池 / GPU / OS）。原 `system_query` 工具已移除，系统查询改由 Skill 通过 `bash` 执行只读命令，因此会触发 shell 审批。
 - **子 Agent**：`spawn_agent` 在隔离冷启动上下文中派生子 Agent（前台阻塞 / 后台并行），事件桥接透传，TUI 嵌套展示；角色档案用 TOML 定义，优先级：项目本地 `.desk/agents/` > 用户全局 `~/.desk/agents/` > 内建
 - **MCP**：通过 `[[mcp.servers]]` 配置 stdio / TCP 外部工具服务器，工具以 `{server}__{tool}` 前缀注册，失败记录日志不影响 Core 启动
 

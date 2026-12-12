@@ -3,6 +3,8 @@
 > 状态：**长期设计稿；多路径发现 / 资源访问 / 管理面尚未落地**。
 > **已落地的加载流程架构**见 [docs/SKILL_LOADING.md](SKILL_LOADING.md)：
 > `skill_catalog`（判断闸门）→ `use_skill`（一次只加载一个）。
+> **已落地的目录结构**：内置 Skill 已迁移为 Claude Skills / Agent Skills 风格的
+> `name/SKILL.md` 目录式布局（每个 Skill 一个文件夹）；扁平 `name.md` 仅作为用户旧格式兼容。
 > 本文档继续作为「多 root 发现、Skill root 路径白名单、CLI/TUI/Web 管理面」的设计参考；
 > 本期不实现这些多路径能力。
 > 目标：让用户自己的 Skill（任意目录、Claude-style `SKILL.md`）既能被模型自动发现，也能真正执行其脚本与资源；同时保持对现有 `.desk/skills/*.md` 的兼容。
@@ -37,7 +39,7 @@
 `SkillLoader`（`src/desk_agent/core/skills/loader.py`）已经支持：
 
 - 三级查找：项目 `.desk/skills` > 用户 `~/.desk/skills` > 内建 `core/skills/builtin`；
-- 两种布局：扁平 `name.md` 与目录式 `name/SKILL.md`；
+- 两种布局：目录式 `name/SKILL.md`（主格式，内置 Skill 已采用）与扁平 `name.md`（兼容旧用户 Skill）；
 - front-matter：`name`、`description`、`allowed_tools`；
 - `/name args` 触发：`SessionManager.send_message` 解析，展开成 `goal` + `system_prompt_override` + `tool_whitelist`；
 - TUI 斜杠补全：`tui/app.py` 在客户端本地 `new SkillLoader()` 列出候选。
@@ -123,7 +125,7 @@ system_prompt_override = skill.system_prompt_template
 4. Skill 的 `root` 对工具可见：能读 `references/`，能执行 `scripts/`（仍走权限审批）。
 5. core 是唯一事实来源；TUI / Web / CLI 通过 RPC 获取同一份列表。
 6. 解析错误、重名、非法字段有可查询的诊断，不再静默。
-7. 不破坏现有 4 个内建 Skill 和 `allowed_tools` / `/name args` 用法。
+7. 不破坏现有内建 Skill 和 `allowed_tools` / `/name args` 用法。
 
 ### 3.2 非目标（本期不做）
 
@@ -170,7 +172,7 @@ class SkillDiagnostic:
 
 ### 4.2 目录布局
 
-推荐（也是 Claude Skills 的布局）：
+推荐（也是 Claude Skills / Agent Skills 的布局）：
 
 ```
 my-skill/
@@ -181,11 +183,24 @@ my-skill/
 └── ...
 ```
 
+当前内置 Skill 已按此形式组织：
+
+```
+src/desk_agent/core/skills/builtin/
+├── init/SKILL.md
+├── orchestrate/SKILL.md
+├── review/SKILL.md
+├── summarize/SKILL.md
+├── port-inspector/SKILL.md
+├── installed-software/SKILL.md
+└── system-health/SKILL.md
+```
+
 同时保留兼容：
 
 ```
-~/.desk/skills/foo.md                 # 扁平文件，root = ~/.desk/skills
-~/.desk/skills/foo/SKILL.md           # 目录式，root = ~/.desk/skills/foo
+~/.desk/skills/foo.md                 # 扁平文件（旧格式），root = ~/.desk/skills
+~/.desk/skills/foo/SKILL.md           # 目录式（主格式），root = ~/.desk/skills/foo
 ```
 
 ### 4.3 front-matter
@@ -569,7 +584,7 @@ max_catalog = 30                             # 注入目录的最大条数
 
 - 保留 `SkillLoader` 公共方法，内部委托 `SkillRegistry`；现有 import 不需要改。
 - 保留扁平 `name.md`、`allowed_tools`、`system_prompt_override`（后者仅供 subagent 角色使用，Skill 不再使用）。
-- 内建 4 个 Skill 原样保留，作为 `origin=builtin` 的最低优先级。
+- 内建 Skill 已迁移为目录式 `name/SKILL.md`，作为 `origin=builtin` 的最低优先级保留。
 - 旧 `.desk/skills/*.md` 无需迁移；新目录式布局可直接共存。
 - 客户端升级顺序：core 先支持 `skill.list`；旧 TUI/Web 继续用本地 loader 也能工作，只是看不到新 root 的 Skill。
 - `docs/WIRE_PROTOCOL.md` 由脚本生成，新增命令后必须重新生成并校验。

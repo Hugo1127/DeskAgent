@@ -103,7 +103,7 @@ DEFAULT_POLICIES: dict[str, ToolPolicy] = {
     "read_file":  ToolPolicy(default=PermissionDecision.ALLOW),
     "read_image": ToolPolicy(default=PermissionDecision.ALLOW),
     "list_dir":   ToolPolicy(default=PermissionDecision.ALLOW),
-    "system_query": ToolPolicy(default=PermissionDecision.ALLOW),
+    "task":       ToolPolicy(default=PermissionDecision.ASK),
     "note_save":  ToolPolicy(default=PermissionDecision.ALLOW),
     # Skill 发现 / 加载只读本地 Markdown 指令，不执行外部动作
     "skill_catalog": ToolPolicy(default=PermissionDecision.ALLOW),
@@ -120,7 +120,7 @@ _PREVIEW_KEY: dict[str, str] = {
     "read_image": "path",
     "write_file": "path",
     "list_dir":   "path",
-    "system_query": "category",
+    "task":       "action",
     "note_save":  "content",
     "use_skill":  "name",
 }

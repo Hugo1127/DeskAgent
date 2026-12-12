@@ -2,6 +2,9 @@
 
 > 状态：**调研 + 方案，尚不涉及代码改动**（本文只定设计、边界与验收标准）。
 > 适用版本：`DeskAgent 0.0.1`（`pyproject.toml`，Python `>=3.12,<3.13`，uv 管理环境）。
+> **迁移说明**：`system_query` 工具已拆为 3 个内置 Skill（`port-inspector` / `installed-software` / `system-health`），
+> 系统查询改由 Skill 通过 `bash` 执行；本文中涉及 `system_query`、psutil 后端与跨平台采集的章节保留作历史设计参考，
+> 原文引用的 `tests/unit/test_system_query.py` / `test_software_query.py` 也已在迁移中删除。实际验收应以 Skill 的 shell 指令为准。
 > 结论一句话：**工程可行性高（依赖层几乎无障碍），真正的成本集中在 4 个平台耦合面——进程/信号、Shell 与子进程、状态目录与权限、平台能力型工具；预计 6~9 人日可做到 Linux 一等公民 + Windows 稳定化。**
 
 ---
@@ -246,7 +249,7 @@
 
 1. 从 `.gitignore` 移除 `uv.lock`，提交锁文件；CI 用 `uv lock --check` + `uv sync --locked`。这是跨平台一致性的**唯一硬保证**，也顺带解决"两平台装出不同 psutil/pydantic"的隐患。
 2. `pyproject.toml` 增加 `[tool.uv]` 兜底（可选）：`required-version`（避免老 uv 解析差异）。不建议加 `environments`（会人为限制跨平台解析）。
-3. **wheel 数据文件**：`web/static/**`、`core/skills/builtin/*.md`、`core/agents/builtin/*.toml` 必须进 wheel。Hatchling 默认收录包目录下文件，但 `pyproject.toml:33-34` 只声明了 `packages`，**验收必须包含**"在干净 venv 里 `pip install <wheel>` 后 `desk-web` 能加载静态页、skill 能被列出"。建议加一条构建后检查（`unzip -l` / `python -c "import importlib.resources"`）。
+3. **wheel 数据文件**：`web/static/**`、`core/skills/builtin/**/SKILL.md`、`core/agents/builtin/*.toml` 必须进 wheel。Hatchling 默认收录包目录下文件，但 `pyproject.toml:33-34` 只声明了 `packages`，**验收必须包含**"在干净 venv 里 `pip install <wheel>` 后 `desk-web` 能加载静态页、skill 能被列出"。建议加一条构建后检查（`unzip -l` / `python -c "import importlib.resources"`）。
 4. **入口脚本**：`desk`/`desk-core`/`desk-tui`/`desk-web` 由 console_scripts 生成 `.exe`（Windows）与无扩展名脚本（Linux），无需改动；文档里区分 `uv run desk` 与 `uv tool install deskagent` 后直接 `desk`。
 5. **版本号单一来源**：`pyproject.toml` 与 `desk_agent/__init__.py` 二选一（建议 `hatch` 动态读取 `__version__`，或反过来由构建注入），避免发布时漂移。
 6. **`.python-version` 固定 3.12**：uv 在两平台都能自动安装（Linux 尤其重要，RHEL 9 自带 3.9）。

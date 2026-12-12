@@ -21,10 +21,7 @@ from desk_agent.core.tools.base import BaseTool, ToolResult
 from desk_agent.core.tools.builtin.bash import BashTool
 from desk_agent.core.tools.builtin.list_dir import ListDirTool
 from desk_agent.core.tools.builtin.read_file import ReadFileTool
-from desk_agent.core.tools.builtin.task_create import TaskCreateTool
-from desk_agent.core.tools.builtin.task_get import TaskGetTool
-from desk_agent.core.tools.builtin.task_list import TaskListTool
-from desk_agent.core.tools.builtin.task_update import TaskUpdateTool
+from desk_agent.core.tools.builtin.task import TaskTool
 from desk_agent.core.tools.builtin.write_file import WriteFileTool
 from desk_agent.core.tools.registry import ToolRegistry
 from desk_agent.core.utils import now_utc as _now
@@ -253,14 +250,9 @@ class SpawnAgentTool(BaseTool):
                 registry.register(t)
 
         child_task_manager = TaskManager(self._runs_dir / child_run_id / ".tasks")
-        for t in [
-            TaskCreateTool(child_task_manager),
-            TaskUpdateTool(child_task_manager),
-            TaskListTool(child_task_manager),
-            TaskGetTool(child_task_manager),
-        ]:
-            if _allowed(t.name):
-                registry.register(t)
+        task_tool = TaskTool(child_task_manager)
+        if _allowed(task_tool.name):
+            registry.register(task_tool)
 
         if self._depth < 1:
             nested = SpawnAgentTool(

@@ -57,7 +57,7 @@ Skill 不再作为「系统提示里预先塞进去的清单」，也不再只�
 返回示例：
 
 ```text
-# Skill catalog (6 installed)
+# Skill catalog (N installed)
 
 Decide whether exactly ONE skill fits the current task stage.
 - If one clearly fits: call use_skill(name) with that single name.
@@ -224,6 +224,24 @@ TUI / Web 不需要改动即可兼容（它们只读 `skill_name` / `arguments`�
 | `core/permissions/policy.py` | 两个 Skill 工具默认 allow |
 | `core/bus/events.py` | `skill.invoked.via` |
 
+### 9.1 已迁移的内置场景 Skill
+
+原 `system_query` 工具已删除，按场景拆成三个内置 Skill（`core/skills/builtin/`，
+每个都是主流目录式 `name/SKILL.md` 布局）：
+
+| Skill | 覆盖原 `system_query` 类别 | 说明 |
+|---|---|---|
+| `port-inspector` | `port` | 端口占用、PID/进程/命令行、安全释放建议；含自身进程保护 |
+| `installed-software` | `software` | Windows 注册表三视图；Linux/macOS 包管理器降级 |
+| `system-health` | `monitor` | CPU / 内存 / 磁盘 / 进程 / 网络 / 电池 / GPU / OS |
+
+这三个 Skill 的 `allowed_tools` 都是 `bash`，执行时会触发 shell 审批；
+原先零审批的 `system_query` 已按设计取舍移除。
+
+> 迁移注意：自定义 Skill / agent profile 里如果还写着 `system_query`、
+> `task_create` / `task_update` / `task_list` / `task_get`，需要改成
+> 新 Skill 名或统一后的 `task`，否则对应工具不会出现在白名单 registry 中。
+
 ## 10. 测试
 
 `tests/unit/test_skills.py` 覆盖：
@@ -238,6 +256,10 @@ TUI / Web 不需要改动即可兼容（它们只读 `skill_name` / `arguments`�
 - 基础 system prompt 保留 + Skill 协议 / 显式 Skill 追加；
 - AgentLoop 中真实的 catalog → use_skill → 继续执行序列；
 - SessionManager 的 `/name` 注入与 `tool_whitelist`。
+
+`tests/unit/test_builtin_skills.py` 校验 3 个系统查询 Skill 能被解析、白名单为 `bash`；
+`tests/unit/test_task_tool.py` 校验 4 个旧 task 工具合并为 `task(action=...)` 后的
+create/update/list/get、依赖清理与旧工具名不再注册。
 
 ## 11. 已知取舍与后续
 

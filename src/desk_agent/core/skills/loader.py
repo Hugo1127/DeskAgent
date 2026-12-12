@@ -16,10 +16,11 @@ class Skill:
 _FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 
 
-# 解析 Markdown skill 文件，提取 frontmatter 和正文 system prompt
+# 解析 Markdown skill 文件，提取 frontmatter 和正文 system prompt。
+# 目录式 name/SKILL.md 缺省 name 时，以父目录名作为 skill 名（而不是字面量 "SKILL"）。
 def _parse_skill_file(path: Path) -> Skill:
     text = path.read_text(encoding="utf-8")
-    name = path.stem
+    name = path.parent.name if path.name.lower() == "skill.md" else path.stem
     description = ""
     allowed_tools: list[str] = []
     body = text
@@ -34,7 +35,9 @@ def _parse_skill_file(path: Path) -> Skill:
             line = lines[i]
             stripped = line.strip()
             if stripped.startswith("name:"):
-                name = stripped[len("name:"):].strip().strip('"').strip("'")
+                val = stripped[len("name:"):].strip().strip('"').strip("'")
+                if val:
+                    name = val
             elif stripped.startswith("description:"):
                 val = stripped[len("description:"):].strip().strip('"').strip("'")
                 # YAML 块标量：> (折叠) 或 | (保留换行)，后续缩进行是内容
@@ -76,10 +79,13 @@ class SkillLoader:
                 try:
                     return _parse_skill_file(path)
                 except Exception:
-                    return None
+                    # 当前候选损坏时继续尝试同 root 的兼容格式 / 更低优先级 root
+                    continue
         return None
 
-    # 返回候选路径列表，同时支持扁平文件（name.md）和目录式（name/SKILL.md）两种格式
+    # 返回候选路径列表。目录式 name/SKILL.md 是主格式（与 Claude Skills /
+    # Agent Skills 规范一致）；扁平 name.md 仅保留为用户 Skill 的兼容格式。
+    # 同一 root 内同时存在两者时，目录式优先。
     def _search_paths(self, name: str) -> list[Path]:
         dirs = [
             Path(".desk/skills"),
@@ -88,11 +94,12 @@ class SkillLoader:
         ]
         paths: list[Path] = []
         for d in dirs:
-            paths.append(d / f"{name}.md")
             paths.append(d / name / "SKILL.md")
+            paths.append(d / f"{name}.md")
         return paths
 
     # 列出所有可用 skill 名称（内建 + 用户全局 + 项目本地，去重后以项目本地覆盖为准）
+    # 同一 root 内 flat 先收集、目录式后收集，因此 name/SKILL.md 覆盖 name.md。
     def list_all(self) -> list[str]:
         seen: dict[str, None] = {}
         for d in [

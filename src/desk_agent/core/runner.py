@@ -32,11 +32,7 @@ from desk_agent.core.tools.builtin import (
     NoteSaveTool,
     ReadFileTool,
     ReadImageTool,
-    SystemQueryTool,
-    TaskCreateTool,
-    TaskGetTool,
-    TaskListTool,
-    TaskUpdateTool,
+    TaskTool,
     WriteFileTool,
 )
 from desk_agent.core.tools.registry import ToolRegistry
@@ -114,18 +110,12 @@ class AgentRunner:
             BashTool(),
             WriteFileTool(),
             ListDirTool(),
-            SystemQueryTool(),
         ]:
             if _ok(t.name):
                 registry.register(t)
-        for t in [
-            TaskCreateTool(task_manager),
-            TaskUpdateTool(task_manager),
-            TaskListTool(task_manager),
-            TaskGetTool(task_manager),
-        ]:
-            if _ok(t.name):
-                registry.register(t)
+        task_tool = TaskTool(task_manager)
+        if _ok(task_tool.name):
+            registry.register(task_tool)
         if session is not None and store is not None and run_id is not None:
             note_tool = NoteSaveTool(store, session.id, run_id)
             if _ok(note_tool.name):

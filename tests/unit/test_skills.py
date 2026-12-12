@@ -90,6 +90,49 @@ def _loader() -> SkillLoader:
     return SkillLoader()
 
 
+def test_directory_skill_defaults_name_to_parent(monkeypatch: pytest.MonkeyPatch) -> None:
+    with _skill_env(monkeypatch) as (_, skills_dir):
+        skill_dir = skills_dir / "plain"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_text(
+            "---\ndescription: Plain description\n---\nPlain body",
+            encoding="utf-8",
+        )
+
+        skill = _loader().resolve("plain")
+        assert skill is not None
+        assert skill.name == "plain"
+        assert skill.description == "Plain description"
+
+
+def test_flat_skill_layout_still_supported(monkeypatch: pytest.MonkeyPatch) -> None:
+    with _skill_env(monkeypatch) as (_, skills_dir):
+        (skills_dir / "flat.md").write_text(
+            "---\nname: flat\ndescription: Flat layout\n---\nFlat body",
+            encoding="utf-8",
+        )
+
+        skill = _loader().resolve("flat")
+        assert skill is not None
+        assert skill.name == "flat"
+        assert "Flat body" in skill.system_prompt_template
+
+
+def test_directory_layout_wins_over_flat(monkeypatch: pytest.MonkeyPatch) -> None:
+    with _skill_env(monkeypatch) as (_, skills_dir):
+        _write_skill(skills_dir, "alpha", "Directory layout", body="DIRECTORY BODY")
+        (skills_dir / "alpha.md").write_text(
+            "---\nname: alpha\ndescription: Flat layout\n---\nFLAT BODY",
+            encoding="utf-8",
+        )
+
+        skill = _loader().resolve("alpha")
+        assert skill is not None
+        assert "DIRECTORY BODY" in skill.system_prompt_template
+        listed = {s.name: s for s in _loader().list_all_skills()}
+        assert listed["alpha"].description == "Directory layout"
+
+
 def test_catalog_requires_names_and_descriptions(monkeypatch: pytest.MonkeyPatch) -> None:
     with _skill_env(monkeypatch) as (_, skills_dir):
         _write_skill(skills_dir, "beta", "Beta description")

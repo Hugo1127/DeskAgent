@@ -4,8 +4,8 @@
 
 ## 结论
 
-- **不整体重写 C++**：瓶颈是 LLM 网络 I/O（单次 run 墙钟的 80~95%），本地 Python 只是胶水；psutil / pydantic-core / httpx 等重活已在 C / Rust 中。
-- 将来确需编译加速时采用**定点替换**（如 system_query 采集器用 PyO3、JSON 换 orjson），**当前不做**。
+- **不整体重写 C++**：瓶颈是 LLM 网络 I/O（单次 run 墙钟的 80~95%），本地 Python 只是胶水；pydantic-core / httpx 等重活已在 C / Rust 中。
+- 将来确需编译加速时采用**定点替换**（如 JSON 换 orjson），**当前不做**。
 - 落地任何优化前先做**基线测量**：loop 内分阶段计时（LLM / 工具执行 / 事件发布）+ 空闲 RSS / CPU 采样。
 
 ## 措施清单（按优先级）
@@ -19,8 +19,7 @@
 
 ### B 级：阻塞事件循环的同步调用
 
-- B1 monitor 采集移入线程池（`psutil.cpu_percent(interval=0.1)` 等会冻结守护进程）
-- B2 注册表软件枚举移入线程池
+- B1/B2（原 `system_query` 的 psutil / 注册表采集）已随 `system_query` 拆为 Skills 而移除；系统查询改由 `bash` 异步子进程执行。
 - B3 session 落盘复用文件句柄（当前每条消息 open/close）
 
 ### C 级：端到端延迟（用户体验）

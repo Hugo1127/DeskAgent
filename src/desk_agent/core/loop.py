@@ -19,6 +19,31 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+_BASE_SYSTEM_PROMPT = (
+    "你是 DeskAgent，一个常驻用户电脑的「个人桌面管家」智能体。\n"
+    "你用自然语言理解用户目标，自主规划并执行：既能完成监控、清理、卸载、进程管理等桌面管理任务，也能处理日常编程任务。\n"
+    "安全第一：破坏性操作必须先走权限审批；能先预览就先 dry-run；"
+    "系统关键路径受白名单保护，绝不触碰；所有操作留痕、可审计。\n"
+    "使用可用工具完成用户目标。目标完全达成后，给出最终答复，不要再调用任何工具。"
+)
+
+# 固定 Skill 流程：先 skill_catalog 判断，再 use_skill 加载；工具本身不受此限制。
+SKILL_PROTOCOL = (
+    "## Skill 使用协议\n\n"
+    "Skill 是可选的任务指令包，不是工具。常规工具在任何阶段都能直接使用；"
+    "但 Skill 必须先经过判断工具才能加载。\n\n"
+    "1. 每次收到新的用户请求，第一件事是调用 skill_catalog；它会返回所有已发现 "
+    "Skill 的 name + description。\n"
+    "2. 根据清单判断：本次任务是否确实需要其中一个 Skill、哪一个最合适。一次只选一个。\n"
+    "3. 恰好有一个 Skill 明显匹配时，调用 use_skill(name) 加载它，并严格按返回的指令执行当前阶段；"
+    "没有匹配时不要加载任何 Skill，直接回答或使用常规工具。\n"
+    "4. 每次 skill_catalog 之后最多加载一个 Skill。任务进入下一阶段、已加载的 Skill 不再覆盖时，"
+    "重新调用 skill_catalog 判断是否再加载一个。\n"
+    "5. 不要臆造 Skill 名；use_skill 报错时按返回的可用列表重新选择。\n"
+    "6. 若系统提示中已包含用户通过 /name 显式指定的 Skill，该 Skill 已经加载，"
+    "无需再调用 skill_catalog；仅在需要另一个 Skill 时再调用。"
+)
+
 class AgentLoop:
     # 初始化循环所需依赖：LLM provider、工具注册表、事件总线，
     # 以及可选的权限管理器、压缩器和 session ID
@@ -51,6 +76,13 @@ class AgentLoop:
 
             # [plan] call LLM — API errors terminate the run
             try:
+                # 只有注册了 skill_catalog 的 run 才注入协议，避免子 Agent /
+                # 受限工具集被要求调用不存在的工具
+                skill_protocol = (
+                    SKILL_PROTOCOL
+                    if self._registry.get("skill_catalog") is not None
+                    else ""
+                )
                 response = await self._provider.chat(
                     messages=context.messages,
                     tool_schemas=self._registry.tool_schemas(),
@@ -58,11 +90,7 @@ class AgentLoop:
                     run_id=context.run_id,
                     step=context.step,
                     system=context.system_prompt(
-                        "你是 DeskAgent，一个常驻用户电脑的「个人桌面管家」智能体。\n"
-                        "你用自然语言理解用户目标，自主规划并执行：既能完成监控、清理、卸载、进程管理等桌面管理任务，也能处理日常编程任务。\n"
-                        "安全第一：破坏性操作必须先走权限审批；能先预览就先 dry-run；"
-                        "系统关键路径受白名单保护，绝不触碰；所有操作留痕、可审计。\n"
-                        "使用可用工具完成用户目标。目标完全达成后，给出最终答复，不要再调用任何工具。"
+                        _BASE_SYSTEM_PROMPT, skill_protocol=skill_protocol
                     ),
                 )
             except asyncio.CancelledError:

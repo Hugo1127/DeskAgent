@@ -210,6 +210,7 @@ class SkillInvokedEvent(BaseModel):
     skill_name: str
     arguments: str
     run_id: str
+    via: Literal["explicit", "catalog"] = "explicit"  # 用户 /name 或模型 use_skill
     ts: str
 
 

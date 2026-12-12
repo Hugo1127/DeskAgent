@@ -20,6 +20,8 @@ class ExecutionContext:
     result: str = ""
     # skill 或 subagent 角色可覆盖默认 system prompt
     system_prompt_override: str | None = None
+    # 显式 /name 触发的 Skill 指令；追加在基础提示之后，不替换基础提示
+    system_prompt_extra: str | None = None
 
     # 初始化消息历史，优先使用 session 完整回放内容
     def __post_init__(self) -> None:
@@ -28,9 +30,14 @@ class ExecutionContext:
         elif not self.messages:
             self.messages.append({"role": "user", "content": self.goal})
 
-    # 返回当前 run 的 system prompt；有 override 时跳过 base，直接注入记忆层
-    def system_prompt(self, base: str) -> str:
+    # 返回当前 run 的 system prompt；override 只替换基础身份段，
+    # Skill 协议与显式 Skill 指令始终追加，记忆层放在最后
+    def system_prompt(self, base: str, skill_protocol: str = "") -> str:
         parts = [self.system_prompt_override if self.system_prompt_override else base]
+        if skill_protocol:
+            parts.append("\n\n" + skill_protocol.strip())
+        if self.system_prompt_extra:
+            parts.append("\n\n" + self.system_prompt_extra.strip())
         if self.global_context.strip():
             parts.append("\n\n## Global Context\n" + self.global_context.strip())
         if self.project_context.strip():

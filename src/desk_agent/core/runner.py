@@ -20,6 +20,9 @@ from desk_agent.core.permissions.manager import PermissionManager
 from desk_agent.core.runs import RUNS_DIR, new_run_id
 from desk_agent.core.session.model import Session
 from desk_agent.core.session.store import SessionStore
+from desk_agent.core.skills.loader import Skill, SkillLoader
+from desk_agent.core.skills.runtime import SkillRun
+from desk_agent.core.skills.tools import SkillCatalogTool, UseSkillTool
 from desk_agent.core.subagent.registry import BackgroundTaskRegistry
 from desk_agent.core.subagent.tool import AgentResultTool, SpawnAgentTool
 from desk_agent.core.task.manager import TaskManager
@@ -64,6 +67,7 @@ class AgentRunner:
         trace: TraceWriter | None = None,
         permission_manager: PermissionManager | None = None,
         mcp_manager: McpServerManager | None = None,
+        skill_loader: SkillLoader | None = None,
     ) -> None:
         self._config = config
         self._bus = bus
@@ -73,6 +77,7 @@ class AgentRunner:
         self._trace = trace
         self._permission_manager = permission_manager
         self._mcp_manager = mcp_manager
+        self._skill_loader = skill_loader or SkillLoader()
         # 跨 run 共享的后台 subagent 任务注册表
         self._task_registry = BackgroundTaskRegistry()
 
@@ -89,6 +94,7 @@ class AgentRunner:
         child_runs_dir: Path | None = None,
         session_id: str = "",
         tool_whitelist: list[str] | None = None,
+        skill_run: SkillRun | None = None,
     ) -> ToolRegistry:
         allowed: set[str] | None = set(tool_whitelist) if tool_whitelist else None
 
@@ -96,6 +102,12 @@ class AgentRunner:
             return allowed is None or name in allowed
 
         registry = ToolRegistry()
+        # Skill 判断 / 加载工具放在清单最前：固定流程的第一步就是 skill_catalog
+        if skill_run is not None:
+            if _ok("skill_catalog"):
+                registry.register(SkillCatalogTool(skill_run))
+            if _ok("use_skill") and bus is not None and run_id is not None:
+                registry.register(UseSkillTool(skill_run, bus, run_id))
         for t in [
             ReadFileTool(),
             ReadImageTool(),
@@ -132,6 +144,7 @@ class AgentRunner:
                         runs_dir=effective_runs_dir,
                         session_id=session_id,
                         depth=0,
+                        skill_loader=self._skill_loader,
                     )
                 )
             if _ok("agent_result"):
@@ -155,6 +168,8 @@ class AgentRunner:
         session: Session | None = None,
         store: SessionStore | None = None,
         system_prompt_override: str | None = None,
+        system_prompt_extra: str | None = None,
+        preloaded_skill: Skill | None = None,
         tool_whitelist: list[str] | None = None,
     ) -> RunOutcome:
         run_id = run_id or new_run_id()
@@ -173,6 +188,11 @@ class AgentRunner:
 
         task_manager = TaskManager(run_path / ".tasks")
 
+        # 每次 run 独立的 Skill 状态：显式 /name 直接记为已加载，隐式走 catalog 闸门
+        skill_run = SkillRun(self._skill_loader)
+        if preloaded_skill is not None:
+            skill_run.seed(preloaded_skill)
+
         bus = self._bus if self._bus is not None else EventBus()
         for h in self._extra_handlers:
             bus.subscribe(h)
@@ -186,6 +206,7 @@ class AgentRunner:
             global_context=global_ctx,
             project_context=project_ctx,
             system_prompt_override=system_prompt_override,
+            system_prompt_extra=system_prompt_extra,
         )
         prefill_len = len(history)
 
@@ -220,6 +241,7 @@ class AgentRunner:
                     child_runs_dir=child_runs_dir,
                     session_id=session_id_str,
                     tool_whitelist=tool_whitelist,
+                    skill_run=skill_run,
                 )
                 session_dir = (
                     store.session_dir(session.id)

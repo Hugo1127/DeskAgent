@@ -314,7 +314,11 @@ export function initChat(root) {
 
       case "skill.invoked": {
         const args = evt.arguments ? "  " + evt.arguments : "";
-        appendBlock(el("div", { class: "line skill" }, `/${evt.skill_name}${args}`));
+        // via=catalog 表示模型判断后加载；via=explicit 表示用户输入 /name
+        const label = evt.via === "catalog"
+          ? `skill: ${evt.skill_name}`
+          : `/${evt.skill_name}`;
+        appendBlock(el("div", { class: "line skill" }, `${label}${args}`));
         break;
       }
 

@@ -13,6 +13,9 @@ from desk_agent.core.events.bus import EventBus
 from desk_agent.core.events.writer import EventWriter
 from desk_agent.core.loop import AgentLoop
 from desk_agent.core.runs import new_run_id
+from desk_agent.core.skills.loader import SkillLoader
+from desk_agent.core.skills.runtime import SkillRun
+from desk_agent.core.skills.tools import SkillCatalogTool, UseSkillTool
 from desk_agent.core.subagent.registry import BackgroundTaskRegistry
 from desk_agent.core.tools.base import BaseTool, ToolResult
 from desk_agent.core.tools.builtin.bash import BashTool
@@ -89,6 +92,7 @@ class SpawnAgentTool(BaseTool):
         runs_dir: Path,
         session_id: str,
         depth: int = 0,
+        skill_loader: SkillLoader | None = None,
     ) -> None:
         self._provider = provider
         self._parent_bus = parent_bus
@@ -99,6 +103,7 @@ class SpawnAgentTool(BaseTool):
         self._runs_dir = runs_dir
         self._session_id = session_id
         self._depth = depth
+        self._skill_loader = skill_loader or SkillLoader()
 
     # 派生子 agent，前台时阻塞直到完成并返回结果，后台时立即返回 run_id
     async def invoke(self, params: dict[str, object]) -> ToolResult:
@@ -131,7 +136,9 @@ class SpawnAgentTool(BaseTool):
 
         child_bus.subscribe(_bridge)
 
-        child_registry = self._build_child_registry(child_bus, child_run_id, profile)
+        child_registry = self._build_child_registry(
+            child_bus, child_run_id, profile, SkillRun(self._skill_loader)
+        )
         child_loop = AgentLoop(
             self._provider,
             child_registry,
@@ -219,6 +226,7 @@ class SpawnAgentTool(BaseTool):
         child_bus: EventBus,
         child_run_id: str,
         profile: AgentProfile | None,
+        skill_run: SkillRun,
     ) -> ToolRegistry:
         from desk_agent.core.task.manager import TaskManager
 
@@ -230,6 +238,10 @@ class SpawnAgentTool(BaseTool):
             return allowed is None or name in allowed
 
         registry = ToolRegistry()
+        if _allowed("skill_catalog"):
+            registry.register(SkillCatalogTool(skill_run))
+        if _allowed("use_skill"):
+            registry.register(UseSkillTool(skill_run, child_bus, child_run_id))
         _all_tools = [
             ReadFileTool(),
             BashTool(),
@@ -261,6 +273,7 @@ class SpawnAgentTool(BaseTool):
                 runs_dir=self._runs_dir,
                 session_id=self._session_id,
                 depth=self._depth + 1,
+                skill_loader=self._skill_loader,
             )
             if _allowed("spawn_agent"):
                 registry.register(nested)

@@ -52,6 +52,7 @@ from desk_agent.core.permissions.storage import load_policy_file
 from desk_agent.core.runner import AgentRunner
 from desk_agent.core.runs import events_file, new_run_id
 from desk_agent.core.session import SessionManager, SessionStore
+from desk_agent.core.skills.loader import SkillLoader
 from desk_agent.core.trace.record import TraceRecord
 from desk_agent.core.trace.writer import TraceWriter
 from desk_agent.core.transport import runfile, tls
@@ -296,6 +297,9 @@ class CoreApp:
         store = SessionStore(sessions_root)
         assert self._config is not None
         compact_provider = AnthropicProvider(self._config.llm.default_model)
+        # 进程级共享同一份 Skill 发现结果：SessionManager 显式解析与 AgentRunner
+        # 的 catalog/use_skill 必须看到同一个集合
+        skill_loader = SkillLoader()
 
         self._mcp_manager = McpServerManager()
         if self._config.mcp.servers:
@@ -310,9 +314,11 @@ class CoreApp:
                 trace=self._trace,
                 permission_manager=self._permission_manager,
                 mcp_manager=self._mcp_manager,
+                skill_loader=skill_loader,
             ),
             bus=self._bus,
             provider=compact_provider,
+            skill_loader=skill_loader,
         )
 
         # IPC 通信安全：每实例随机令牌 + TLS 自签证书（见 docs/COMMUNICATION_SECURITY.md）

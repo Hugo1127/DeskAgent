@@ -9,7 +9,7 @@ DeskAgent 是一个**本地 AI Agent 运行时**（mini 版 Claude Code）：以
 - **类型化事件流**：Pydantic v2 定义命令与事件，EventBus 驱动，每次 run 落盘 `events.jsonl` 支持回放
 - **分级权限审批（单次 / 会话 / 全局）+ dry-run 预览**：`allow_once / deny_once`、`session_allow / session_deny`（会话内）、`always_allow_global / always_deny_global`（全局），deny_patterns 黑名单与 bash 越界路径强制 ASK 且不可被缓存绕过，全局决策持久化到 `policy.toml`；审批前可一键预览决策链轨迹与只读工具副作用（bash 语法检查 / write_file diff），不执行、不落盘
 - **会话记忆 + 上下文治理**：Session / notes 分层延续上下文，水位检测、tool_result 截断、自动/手动压缩（`/compact`）
-- **Skills**：Markdown front-matter 定义行为预设与工具白名单，三级查找覆盖，无需改代码扩展
+- **Skills**：固定流程 `skill_catalog`（判断）→ `use_skill`（一次只加载一个）；工具任何阶段可用，Skill 必须先判断后加载
 - **子 Agent + MCP**：`spawn_agent` 前台/后台编排、事件桥接；MCP 客户端支持 stdio / TCP 接入外部工具
 - **统一系统查询**：内置 `system_query` 工具，一个工具多类别（monitor 系统监控 / port 端口占用 / software 已安装软件），psutil + 注册表只读采集，零审批打扰
 - **三层 Trace + Textual TUI**：IPC / Event / LLM 全链路落盘可回放；TUI 流式渲染、内联审批、Skill 补全
@@ -157,7 +157,7 @@ CLI 输入 `y/a/A/n/d/D`；TUI 用 ↑↓ + Enter 或数字 `1–6`，也可直�
 
 ## Skills 与子 Agent
 
-- **Skills**：Markdown front-matter 定义名称、描述、系统提示词与工具白名单，输入 `/skill名 参数` 触发；查找优先级：项目本地 `.desk/skills/` > 用户全局 `~/.desk/skills/` > 内建 `src/desk_agent/core/skills/builtin/`
+- **Skills**：Markdown front-matter 定义名称、描述、指令正文与工具白名单。模型收到用户请求后先调用 `skill_catalog` 拿到全部 Skill 的 name + description，判断是否需要一个、哪一个是唯一选择；确定后调用 `use_skill` 加载，一次判断最多加载一个。任务进入下一阶段时再次 `skill_catalog` 判断，因此多 Skill 任务也走同一条闸门。常规工具在任何阶段都可直接使用，只有 Skill 加载受此约束；`/skill名 参数` 显式触发仍然保留（用户已完成选择，跳过 catalog）。查找优先级：项目本地 `.desk/skills/` > 用户全局 `~/.desk/skills/` > 内建 `src/desk_agent/core/skills/builtin/`
 - **子 Agent**：`spawn_agent` 在隔离冷启动上下文中派生子 Agent（前台阻塞 / 后台并行），事件桥接透传，TUI 嵌套展示；角色档案用 TOML 定义，优先级：项目本地 `.desk/agents/` > 用户全局 `~/.desk/agents/` > 内建
 - **MCP**：通过 `[[mcp.servers]]` 配置 stdio / TCP 外部工具服务器，工具以 `{server}__{tool}` 前缀注册，失败记录日志不影响 Core 启动
 
@@ -210,7 +210,8 @@ uv run python scripts/gen_protocol_doc.py --check  # 校验协议文档与代码
 - [docs/RUNBOOK.md](docs/RUNBOOK.md) — 运维手册（启动 / 停止 / 配置 / 常见错误）
 - [docs/COMMUNICATION_SECURITY.md](docs/COMMUNICATION_SECURITY.md) — IPC 通信安全（令牌认证 + TLS + 防重放）
 - [docs/IMAGE_SUPPORT.md](docs/IMAGE_SUPPORT.md) — 图片多模态识别（read_image 工具）
-- [docs/SKILLS.md](docs/SKILLS.md) — Skill 加载与执行机制（设计稿，规划中未落地）
+- [docs/SKILL_LOADING.md](docs/SKILL_LOADING.md) — Skill 固定加载流程（已实现：`skill_catalog` 判断闸门 + `use_skill`）
+- [docs/SKILLS.md](docs/SKILLS.md) — Skill 多路径发现与资源访问（长期设计稿，本期未做）
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md) — 性能优化方案（结论 + A/B/C/D 清单，规划中未落地）
 - [docs/NETWORK_SANDBOX.md](docs/NETWORK_SANDBOX.md) — 网络沙箱（L1 强制网络审批层，规划未实现）
 - [docs/WINDOWS_PERMISSIONS.md](docs/WINDOWS_PERMISSIONS.md) — Windows 权限与完整性级别排查（`~/.desk` 写不进去 / `Activate.ps1` 被拒）

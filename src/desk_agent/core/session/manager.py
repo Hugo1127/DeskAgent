@@ -18,7 +18,8 @@ from desk_agent.core.events.bus import EventBus
 from desk_agent.core.runs import new_run_id
 from desk_agent.core.session.model import Session, SessionMode
 from desk_agent.core.session.store import SessionStore
-from desk_agent.core.skills.loader import SkillLoader
+from desk_agent.core.skills.loader import Skill, SkillLoader
+from desk_agent.core.skills.runtime import format_active_skill
 from desk_agent.core.utils import now_utc as _now
 
 if TYPE_CHECKING:
@@ -38,6 +39,7 @@ class SessionManager:
         runner_factory: Callable[[], AgentRunner],
         bus: EventBus,
         provider: LLMProvider | None = None,
+        skill_loader: SkillLoader | None = None,
     ) -> None:
         self._store = store
         self._runner_factory = runner_factory
@@ -45,7 +47,7 @@ class SessionManager:
         self._provider = provider
         self._sessions: dict[str, Session] = {}
         self._locks: dict[str, asyncio.Lock] = {}
-        self._skill_loader = SkillLoader()
+        self._skill_loader = skill_loader or SkillLoader()
 
     # 创建新 session 并写入 meta.json
     async def create(self, mode: SessionMode, title: str = "") -> Session:
@@ -93,9 +95,11 @@ class SessionManager:
             session.updated_at = _now()
             self._store.write_meta(session)
 
-            # Skill 解析：检测 "/" 前缀，展开为系统提示覆盖和工具白名单
+            # 显式 /name：用户已经完成选择，直接加载该 Skill（绕过 catalog 闸门），
+            # 但其指令以 system_prompt_extra 追加，保留基础系统提示
             goal = content
-            system_prompt_override: str | None = None
+            system_prompt_extra: str | None = None
+            preloaded_skill: Skill | None = None
             tool_whitelist: list[str] | None = None
             if content.startswith("/"):
                 parts = content[1:].split(None, 1)
@@ -103,14 +107,15 @@ class SessionManager:
                 arguments = parts[1] if len(parts) > 1 else ""
                 skill = self._skill_loader.resolve(skill_name)
                 if skill is not None:
-                    goal = self._skill_loader.render_prompt(skill, arguments)
-                    system_prompt_override = skill.system_prompt_template
+                    system_prompt_extra = format_active_skill(skill, arguments)
+                    preloaded_skill = skill
                     tool_whitelist = skill.allowed_tools or None
                     await self._bus.publish(
                         SkillInvokedEvent(
-                            skill_name=skill_name,
+                            skill_name=skill.name,
                             arguments=arguments,
                             run_id=run_id,
+                            via="explicit",
                             ts=_now(),
                         )
                     )
@@ -121,7 +126,8 @@ class SessionManager:
                 run_id=run_id,
                 session=session,
                 store=self._store,
-                system_prompt_override=system_prompt_override,
+                system_prompt_extra=system_prompt_extra,
+                preloaded_skill=preloaded_skill,
                 tool_whitelist=tool_whitelist,
             )
 

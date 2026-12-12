@@ -1112,10 +1112,12 @@ class DeskTuiApp(App[None]):
             arguments = event.get("arguments", "")
             args_preview = _preview(arguments, 80) if arguments else ""
             args_part = f"  [dim]{args_preview}[/dim]" if args_preview else ""
-            self._append(Static(
-                f"[bold cyan]/{skill_name}[/bold cyan]{args_part}",
-                classes="log-line",
-            ))
+            # via=catalog 表示模型判断后加载；via=explicit 表示用户输入 /name
+            if event.get("via", "explicit") == "catalog":
+                label = f"[bold cyan]skill[/bold cyan]  [cyan]{skill_name}[/cyan]"
+            else:
+                label = f"[bold cyan]/{skill_name}[/bold cyan]"
+            self._append(Static(f"{label}{args_part}", classes="log-line"))
 
         elif t == "subagent.started":
             run_id = event.get("run_id", "")

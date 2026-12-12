@@ -1,8 +1,12 @@
 # Skills 加载与执行机制（SKILLS）
 
-> 状态：**设计稿，尚未改动代码**。
+> 状态：**长期设计稿；多路径发现 / 资源访问 / 管理面尚未落地**。
+> **已落地的加载流程架构**见 [docs/SKILL_LOADING.md](SKILL_LOADING.md)：
+> `skill_catalog`（判断闸门）→ `use_skill`（一次只加载一个）。
+> 本文档继续作为「多 root 发现、Skill root 路径白名单、CLI/TUI/Web 管理面」的设计参考；
+> 本期不实现这些多路径能力。
 > 目标：让用户自己的 Skill（任意目录、Claude-style `SKILL.md`）既能被模型自动发现，也能真正执行其脚本与资源；同时保持对现有 `.desk/skills/*.md` 的兼容。
-> 结论：现有 `SkillLoader` 只完成了「发现」，还缺「模型侧加载入口」「技能根目录」「路径策略」「管理面」四块。
+> 结论：现有 `SkillLoader` 只完成了「发现」，还缺「技能根目录」「路径策略」「管理面」三块（模型侧加载入口已按 SKILL_LOADING 实现）。
 
 ## 1. 结论
 
@@ -22,6 +26,11 @@
 ```
 
 ## 2. 现状
+
+> 注：本节记录的是**改造前**的现状。其中「模型侧没有加载入口」已由
+> [SKILL_LOADING.md](SKILL_LOADING.md) 的 `skill_catalog` + `use_skill` 闸门修复；
+> 多路径发现、Skill root 路径、管理面仍未做。§6.2 的旧 catalog 注入方案也已被
+> 工具闸门方案取代，保留作设计对照。
 
 ### 2.1 已有能力
 
@@ -286,6 +295,10 @@ Allowed tools: read_file, list_dir, bash, write_file
 不再把 body 同时塞进 `goal` 和 system，避免重复与 history 覆盖。
 
 ### 6.2 隐式：catalog + `use_skill`
+
+> 已实现版本改为「`skill_catalog` 工具闸门 + `use_skill`」，不再把 catalog 注入
+> system prompt；显式 `/name` 也不再覆盖基础 prompt。详见
+> [SKILL_LOADING.md](SKILL_LOADING.md)。本节保留作设计对照。
 
 每次 run 构建系统提示时，若存在 Skill，追加紧凑目录：
 

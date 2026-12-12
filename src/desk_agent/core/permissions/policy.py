@@ -105,6 +105,9 @@ DEFAULT_POLICIES: dict[str, ToolPolicy] = {
     "list_dir":   ToolPolicy(default=PermissionDecision.ALLOW),
     "system_query": ToolPolicy(default=PermissionDecision.ALLOW),
     "note_save":  ToolPolicy(default=PermissionDecision.ALLOW),
+    # Skill 发现 / 加载只读本地 Markdown 指令，不执行外部动作
+    "skill_catalog": ToolPolicy(default=PermissionDecision.ALLOW),
+    "use_skill": ToolPolicy(default=PermissionDecision.ALLOW),
 }
 
 # 未在 DEFAULT_POLICIES 中登记的工具的兜底策略
@@ -119,6 +122,7 @@ _PREVIEW_KEY: dict[str, str] = {
     "list_dir":   "path",
     "system_query": "category",
     "note_save":  "content",
+    "use_skill":  "name",
 }
 _PREVIEW_MAX = 60
 

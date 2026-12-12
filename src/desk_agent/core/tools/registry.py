@@ -15,7 +15,8 @@ class ToolRegistry:
     def get(self, name: str) -> BaseTool | None:
         return self._tools.get(name)
 
-    # 返回所有工具的 Anthropic 格式 schema 列表
+    # 返回所有当前可用工具的 Anthropic 格式 schema 列表
+    # 不可用工具（如尚未满足前置条件的 use_skill）不会出现在模型工具清单里
     def tool_schemas(self) -> list[dict[str, object]]:
         return [
             {
@@ -24,4 +25,5 @@ class ToolRegistry:
                 "input_schema": tool.input_schema,
             }
             for tool in self._tools.values()
+            if tool.is_available()
         ]

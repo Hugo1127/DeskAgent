@@ -1,6 +1,6 @@
 """一次 run 内的 Skill 判断 / 加载状态机。
 
-固定流程（见 docs/SKILL_LOADING.md）：
+固定流程（见 docs/SKILLS.md）：
 
     skill_catalog ──► 模型判断 ──► use_skill（最多一个）
         ▲                              │

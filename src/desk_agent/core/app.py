@@ -170,6 +170,7 @@ class CoreApp:
                 created_at=s.created_at,
                 updated_at=s.updated_at,
                 run_count=len(s.run_ids),
+                run_ids=list(s.run_ids),
             )
             for s in self._sessions.list_sessions()
         ]
@@ -329,7 +330,7 @@ class CoreApp:
             skill_loader=skill_loader,
         )
 
-        # IPC 通信安全：每实例随机令牌 + TLS 自签证书（见 docs/COMMUNICATION_SECURITY.md）
+        # IPC 通信安全：每实例随机令牌 + TLS 自签证书（见 docs/FEATURES.md）
         token = runfile.new_token()
         ssl_context = None
         cert_sha256 = None

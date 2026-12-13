@@ -93,7 +93,7 @@ class WebConfig:
 class DeskConfig:
     host: str = _DEFAULT_HOST
     port: int = _DEFAULT_PORT
-    # IPC 通信安全（默认全开，见 docs/COMMUNICATION_SECURITY.md）：
+    # IPC 通信安全（默认全开，见 docs/FEATURES.md）：
     # auth=False 关闭令牌握手认证；tls=False 关闭 TLS 传输加密（仅调试用）
     auth: bool = True
     tls: bool = True
@@ -527,11 +527,11 @@ def _warn_ipc_security_downgrade(config: DeskConfig) -> None:
         logger.warning(
             "config: IPC auth is DISABLED (auth=False)——连接不再校验令牌。"
             "仅限本机调试，请通过 DESK_IPC_AUTH / [core] auth 恢复默认开启。"
-            "参见 docs/COMMUNICATION_SECURITY.md"
+            "参见 docs/FEATURES.md"
         )
     if not config.tls:
         logger.warning(
             "config: IPC TLS is DISABLED (tls=False)——传输不加密，凭据与内容可能被本机嗅探。"
             "仅限本机调试，请通过 DESK_IPC_TLS / [core] tls 恢复默认开启。"
-            "参见 docs/COMMUNICATION_SECURITY.md"
+            "参见 docs/FEATURES.md"
         )

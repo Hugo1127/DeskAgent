@@ -148,6 +148,8 @@ class SessionSummary(BaseModel):
     created_at: str
     updated_at: str
     run_count: int
+    # Web 运行视图需要按 run 回放，因此同时下发 run_ids（旧客户端忽略即可）
+    run_ids: list[str] = []
 
 
 class SessionListResult(BaseModel):

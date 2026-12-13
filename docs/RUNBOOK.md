@@ -11,7 +11,7 @@ uv run desk core start      # 后台静默运行，desk core stop 停止
 
 默认监听 `127.0.0.1:9986`，按 `Ctrl+C` 优雅退出（前台模式）。
 启动后连接信息（令牌 / 端口 / 证书指纹）写入 `~/.desk/run/daemon.json`，
-客户端据此自动认证连接；令牌认证与 TLS 默认开启（见 [COMMUNICATION_SECURITY.md](COMMUNICATION_SECURITY.md)）。
+客户端据此自动认证连接；令牌认证与 TLS 默认开启（见 [FEATURES.md](FEATURES.md) 第 6 节）。
 
 ### 验证连通
 
@@ -29,7 +29,8 @@ uv run desk core stop        # 推荐：读 run 文件取 PID，优雅停止并�
 兜底（手动杀进程）：
 
 ```bash
-kill $(pgrep -f desk-core)
+kill $(pgrep -f desk-core)          # POSIX
+Get-Process desk-core,python -EA 0 | Stop-Process -Force   # Windows PowerShell
 ```
 
 ---
@@ -37,18 +38,55 @@ kill $(pgrep -f desk-core)
 ## 配置
 
 优先级（低 → 高）：**内建默认值 → `~/.desk/config.toml` → `.desk/config.toml` → `.env` → 系统环境变量**。
+设置 `DESK_CONFIG` 后**只读该文件**，不再叠加项目本地 `.desk/config.toml`。
+`.env` 在读取 `DESK_CONFIG` **之前**加载，因此 `.env` 里的 `DESK_CONFIG` 也会生效。
 
-### `~/.desk/config.toml`
+### `~/.desk/config.toml` 全部小节
 
 ```toml
 [core]
 host = "127.0.0.1"
 port = 9986
+auth = true                # IPC 令牌认证（false 仅调试）
+tls  = true                # IPC TLS（false 仅调试）
 
 [logging]
 level  = "INFO"
 file   = "~/.desk/logs/core.log"
-format = "text"    # "text" | "json"
+format = "text"            # text | json
+
+[agent]
+max_steps = 20
+
+[llm]
+default_model = "claude-sonnet-4-6"
+# router = "static"        # 预留：static / rule_based / cost_budget
+
+[trace]
+enabled = true
+file = "~/.desk/traces/daemon.jsonl"
+include_llm_payload = true
+
+[permission]
+timeout_s = 60
+
+[compaction]
+auto_threshold = 0.0       # 0 = 关闭自动压缩，推荐手动 /compact
+tool_result_limit = 8000
+tool_result_keep = 4000
+
+[[mcp.servers]]            # transport = "tcp" 时改用 host / port
+name = "example"
+transport = "stdio"
+command = "/path/to/mcp-server"
+args = []
+env = {}
+
+[web]
+host = "127.0.0.1"
+port = 9987
+# token = ""               # 非空则启用登录认证（远程访问必设）
+# log_file = "~/.desk/logs/web.log"
 ```
 
 ### `.env`
@@ -59,18 +97,25 @@ format = "text"    # "text" | "json"
 cp .env.example .env
 ```
 
-### 系统环境变量
+### 环境变量
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
-| `DESK_CONFIG` | `~/.desk/config.toml` | 覆盖配置文件路径 |
-| `DESK_HOST` | `127.0.0.1` | TCP 监听地址 |
-| `DESK_PORT` | `9986` | TCP 监听端口 |
-| `DESK_IPC_AUTH` | `true` | IPC 令牌握手认证（`0` 关闭，仅调试用） |
-| `DESK_IPC_TLS` | `true` | IPC TLS 传输加密（自签证书 + 证书固定；`0` 关闭，仅调试用） |
-| `DESK_LOG_LEVEL` | `INFO` | 日志级别（DEBUG / INFO / WARNING / ERROR） |
+| `DESK_CONFIG` | 空 | 设置后**只读**该文件，不再叠加项目本地 `.desk/config.toml`；未设置时先读 `~/.desk/config.toml` 再叠加 `.desk/config.toml` |
+| `DESK_HOST` / `DESK_PORT` | `127.0.0.1` / `9986` | IPC 监听地址 / 端口 |
+| `DESK_IPC_AUTH` / `DESK_IPC_TLS` | `true` / `true` | IPC 令牌握手 / TLS 加密（`0`/`false`/`no` 关闭，仅调试用；其他非空值都算开启） |
+| `DESK_LOG_LEVEL` / `DESK_LOG_FORMAT` | `INFO` / `text` | 日志级别 / 格式（`text` / `json`） |
 | `DESK_LOG_FILE` | `~/.desk/logs/core.log` | 日志文件路径（留空则仅输出 stderr） |
-| `DESK_LOG_FORMAT` | `text` | 日志格式（`text` 或 `json`） |
+| `DESK_MAX_STEPS` | `20` | Agent 单次 run 最大步数 |
+| `DESK_LLM_DEFAULT_MODEL` | `claude-sonnet-4-6` | 默认 LLM 模型 |
+| `DESK_TRACE_ENABLED` / `DESK_TRACE_FILE` | `true` / `~/.desk/traces/daemon.jsonl` | trace 开关 / 路径 |
+| `DESK_TRACE_INCLUDE_LLM_PAYLOAD` | `true` | `0` 时 LLM trace 只保留摘要（避免落盘敏感提示词） |
+| `DESK_PERMISSION_TIMEOUT_S` | `60` | 审批超时秒数（`0` 不超时，超时按拒绝处理） |
+| `DESK_COMPACT_THRESHOLD` | `0.0` | 自动压缩水位（`0` 禁用） |
+| `DESK_COMPACT_TOOL_LIMIT` / `DESK_COMPACT_TOOL_KEEP` | `8000` / `4000` | tool_result 截断阈值 / 保留前缀（字符） |
+| `DESK_WEB_HOST` / `DESK_WEB_PORT` | `127.0.0.1` / `9987` | Web 监听地址 / 端口（远程访问设 `0.0.0.0`） |
+| `DESK_WEB_TOKEN` | 空 | Web 登录令牌（配置后启用认证，远程访问必设） |
+| `DESK_WEB_LOG_FILE` / `DESK_TUI_LOG_FILE` | `~/.desk/logs/web.log` / `tui.log` | Web / TUI 日志路径 |
 | `DESK_BASH_PATH` | 空 | 显式指定 bash.exe 路径（dry-run 语法检查用，优先级最高） |
 
 ---
@@ -88,19 +133,19 @@ uv run python scripts/gen_protocol_doc.py --check  # 校验协议文档与代码
 
 ---
 
-## 个人桌面管家智能体（规划中）
-
-DeskAgent 定位为**个人桌面管家智能体**：用自然语言一句话指挥电脑完成监控、清理、卸载、进程管理等任务。
-清理 / 卸载 / 结束进程均为不可逆的破坏性操作，将默认 dry-run 预览 + 权限审批 + 白名单保护。
-相关配置路径（`~/.desk/clean_whitelist.toml`、`~/.desk/audit/operations.jsonl`、`[monitor]` 段）为**规划中**内容，随系统管理工具集落地后生效。
-
----
-
 ## 日志
 
 ```bash
-tail -f ~/.desk/logs/core.log
+tail -f ~/.desk/logs/core.log        # daemon（DESK_LOG_FILE）
+tail -f ~/.desk/logs/web.log         # desk-web（DESK_WEB_LOG_FILE）
+tail -f ~/.desk/logs/tui.log         # desk-tui（DESK_TUI_LOG_FILE）
 ```
+
+Windows PowerShell：`Get-Content "$env:USERPROFILE\.desk\logs\core.log" -Wait -Tail 20`。
+
+`DESK_LOG_FILE` 置空即「只输出 stderr、不写文件」；日志文件不可写时自动降级为仅 stderr
+并打一条 WARNING，进程继续运行。trace 落盘在 `~/.desk/traces/daemon.jsonl`，
+用 `desk trace [run_id] --layer ipc|event|llm --follow` 查看。
 
 ---
 
@@ -119,7 +164,8 @@ Windows 上通常随 Git for Windows 自带 Git Bash。即使 **Git 安装在非
 **手动指定**（优先级最高）：启动 daemon 时带上环境变量：
 
 ```bash
-DESK_BASH_PATH="D:\Programs\Git\usr\bin\bash.exe" uv run desk-core
+DESK_BASH_PATH="D:\Programs\Git\usr\bin\bash.exe" uv run desk-core          # bash
+$env:DESK_BASH_PATH="D:\Programs\Git\usr\bin\bash.exe"; uv run desk-core    # PowerShell
 ```
 
 或将 Git 的 `usr/bin` 加入系统 PATH 后重启 daemon。
@@ -130,9 +176,9 @@ DESK_BASH_PATH="D:\Programs\Git\usr\bin\bash.exe" uv run desk-core
 
 | 报错 | 原因 | 处理 |
 |------|------|------|
-| `already running  (127.0.0.1:9986)` | 已有守护进程在运行 | `uv run desk core stop`（推荐）或 `kill $(pgrep -f desk-core)` |
+| `already running  (127.0.0.1:9986)` | 已有守护进程在运行 | `uv run desk core stop`（推荐）；兜底 `kill $(pgrep -f desk-core)` / `Get-Process desk-core,python -EA 0 \| Stop-Process -Force` |
 | `error: core not running (127.0.0.1:9986)` | 未启动守护进程 | `uv run desk core start`（后台）或 `uv run desk-core`（前台） |
-| `Address already in use` | 端口被其他进程占用 | `DESK_PORT=9987 uv run desk-core` |
+| `Address already in use` | 端口被其他进程占用 | `DESK_PORT=9987 uv run desk-core`（PowerShell：先 `$env:DESK_PORT=9987`） |
 | `Config error: DESK_PORT must be an integer` | `.env` 或环境变量中端口值非整数 | 检查 `DESK_PORT` 的值 |
 | 预览提示「未找到 bash，跳过语法检查」 | daemon 环境 PATH 无 bash，且 git 不在 PATH（自动推导失效） | 见上文「权限 dry-run 预览的 bash 依赖」：确认 `git` 在 daemon 的 PATH 中（可自动推导非默认安装位置），或设置 `DESK_BASH_PATH` / 加入系统 PATH 后重启 daemon |
 | `PermissionError: [Errno 13] ...\.desk\logs\core.log`（ACL 正常、无进程占用、无杀软） | 进程完整性级别被降为 **Low**：工作区被沙箱工具打了 Low 标签，`.venv` 里的 `python.exe` 继承后无法写 Medium 的 `~/.desk` | 见 [WINDOWS_PERMISSIONS.md](WINDOWS_PERMISSIONS.md)：`icacls "<项目路径>" /setintegritylevel "(OI)(CI)M" /t /c /q` |

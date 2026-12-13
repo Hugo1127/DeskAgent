@@ -5,7 +5,7 @@
 ## 传输层（Transport）
 
 - TCP 回环地址 `127.0.0.1:9986`（可通过 `DESK_HOST` / `DESK_PORT` 覆盖）
-- **传输安全**：默认启用 TLS（自签证书 + 证书固定，见 docs/COMMUNICATION_SECURITY.md）
+- **传输安全**：默认启用 TLS（自签证书 + 证书固定，见 docs/FEATURES.md）
 - 每条消息为一行以 `\n` 结尾的 JSON（NDJSON）
 - 每条请求携带 `seq`（每连接单调递增，防重放）与 `ts`（epoch 秒时间戳，防过期重放）
 - 连接后必须先 `core.hello` 提交令牌完成认证，未认证连接只能调用 `core.hello`
@@ -321,6 +321,7 @@
 | `created_at` | `string` | 是 | 创建时间 |
 | `updated_at` | `string` | 是 | 更新时间 |
 | `run_count` | `integer` | 是 | 运行次数 |
+| `run_ids` | `array`（默认: []） | 否 | Run Ids |
 
 ### PermissionPreviewCommand
 

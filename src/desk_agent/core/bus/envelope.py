@@ -10,7 +10,7 @@ class JsonRpcRequest(BaseModel):
     id: str
     method: str
     params: dict[str, Any] = Field(default_factory=dict)
-    # 防重放：每连接单调递增序号 + 客户端时间戳（epoch 秒），见 docs/COMMUNICATION_SECURITY.md
+    # 防重放：每连接单调递增序号 + 客户端时间戳（epoch 秒），见 docs/FEATURES.md
     seq: int | None = Field(default=None, strict=True)
     ts: int | None = Field(default=None, strict=True)
 
@@ -44,7 +44,7 @@ METHOD_NOT_FOUND = -32601 # 方法不存在
 INVALID_PARAMS = -32602   # 参数错误
 INTERNAL_ERROR = -32603   # 服务器内部错误
 
-# 应用层错误码（通信安全，见 docs/COMMUNICATION_SECURITY.md）
+# 应用层错误码（通信安全，见 docs/FEATURES.md）
 UNAUTHENTICATED = -32001  # 未认证或令牌错误
 SESSION_FORBIDDEN = -32002 # 无权操作该 session
 RATE_LIMITED = -32003     # 超出速率限制

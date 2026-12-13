@@ -289,7 +289,7 @@ def generate() -> str:
         "> DeskAgent 个人桌面管家 · 由 `scripts/gen_protocol_doc.py` 自动生成。**请勿手动编辑。**\n\n",
         "## 传输层（Transport）\n\n",
         "- TCP 回环地址 `127.0.0.1:9986`（可通过 `DESK_HOST` / `DESK_PORT` 覆盖）\n",
-        "- **传输安全**：默认启用 TLS（自签证书 + 证书固定，见 docs/COMMUNICATION_SECURITY.md）\n",
+        "- **传输安全**：默认启用 TLS（自签证书 + 证书固定，见 docs/FEATURES.md）\n",
         "- 每条消息为一行以 `\\n` 结尾的 JSON（NDJSON）\n",
         "- 每条请求携带 `seq`（每连接单调递增，防重放）与 `ts`（epoch 秒时间戳，防过期重放）\n",
         "- 连接后必须先 `core.hello` 提交令牌完成认证，未认证连接只能调用 `core.hello`\n",

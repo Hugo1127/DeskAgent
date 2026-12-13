@@ -298,8 +298,16 @@ class CoreApp:
         assert self._config is not None
         compact_provider = AnthropicProvider(self._config.llm.default_model)
         # 进程级共享同一份 Skill 发现结果：SessionManager 显式解析与 AgentRunner
-        # 的 catalog/use_skill 必须看到同一个集合
+        # 的 catalog/use_skill 必须看到同一个集合。
+        # 启动时确保用户全局目录存在（~/.desk/skills），用户可直接放入
+        # <name>/SKILL.md；目录创建失败只告警，不影响 daemon 启动。
         skill_loader = SkillLoader()
+        try:
+            user_skill_dir = SkillLoader.ensure_user_skills_dir()
+            logger.info("skills: user directory %s", user_skill_dir)
+        except (OSError, RuntimeError) as exc:
+            logger.warning("skills: cannot create user directory: %s", exc)
+        logger.info("skills: %d installed", len(skill_loader.list_all_skills()))
 
         self._mcp_manager = McpServerManager()
         if self._config.mcp.servers:

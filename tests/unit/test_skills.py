@@ -90,6 +90,195 @@ def _loader() -> SkillLoader:
     return SkillLoader()
 
 
+def test_user_global_directory_skill_is_discovered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _skill_env(monkeypatch) as (_, _project_skills):
+        global_dir = Path("~/.desk/skills").expanduser()
+        global_dir.mkdir(parents=True)
+        _write_skill(global_dir, "user-only", "From user home")
+
+        loader = _loader()
+        assert "user-only" in loader.list_all()
+        skill = loader.resolve("user-only")
+        assert skill is not None
+        assert skill.description == "From user home"
+        assert "Skill body" in skill.system_prompt_template
+
+
+def test_user_global_skill_can_be_loaded_through_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _skill_env(monkeypatch) as (_, _project_skills):
+        global_dir = Path("~/.desk/skills").expanduser()
+        global_dir.mkdir(parents=True)
+        _write_skill(global_dir, "user-loadable", "Loadable global skill")
+
+        run = SkillRun(_loader())
+        names = [s.name for s in run.view_catalog()]
+        assert "user-loadable" in names
+        skill = run.load("user-loadable")
+        assert skill.name == "user-loadable"
+        assert "Skill body" in skill.system_prompt_template
+
+
+def test_user_global_flat_skill_is_discovered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _skill_env(monkeypatch) as (_, _project_skills):
+        global_dir = Path("~/.desk/skills").expanduser()
+        global_dir.mkdir(parents=True)
+        (global_dir / "flat-user.md").write_text(
+            "---\nname: flat-user\ndescription: Flat global skill\n---\nFlat body",
+            encoding="utf-8",
+        )
+
+        skill = _loader().resolve("flat-user")
+        assert skill is not None
+        assert skill.description == "Flat global skill"
+
+
+def test_user_global_skill_name_can_differ_from_directory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _skill_env(monkeypatch) as (_, _project_skills):
+        global_dir = Path("~/.desk/skills").expanduser()
+        skill_dir = global_dir / "folder-name"
+        skill_dir.mkdir(parents=True)
+        (skill_dir / "SKILL.md").write_text(
+            "---\nname: declared-name\ndescription: Declared name\n---\nBody",
+            encoding="utf-8",
+        )
+
+        loader = _loader()
+        # catalog 与 use_skill 都使用 frontmatter 的 name，不能只认目录名。
+        assert "declared-name" in loader.list_all()
+        skill = loader.resolve("declared-name")
+        assert skill is not None
+        assert skill.name == "declared-name"
+
+
+def test_project_skill_overrides_user_global(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _skill_env(monkeypatch) as (_, project_skills):
+        global_dir = Path("~/.desk/skills").expanduser()
+        global_dir.mkdir(parents=True)
+        _write_skill(global_dir, "same", "Global version", body="GLOBAL")
+        _write_skill(project_skills, "same", "Project version", body="PROJECT")
+
+        loader = _loader()
+        skill = loader.resolve("same")
+        assert skill is not None
+        assert "PROJECT" in skill.system_prompt_template
+        listed = {s.name: s for s in loader.list_all_skills()}
+        assert listed["same"].description == "Project version"
+
+
+def test_ensure_user_skills_dir_creates_global_directory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _skill_env(monkeypatch) as (_, _project_skills):
+        path = SkillLoader.ensure_user_skills_dir()
+        assert path == Path("~/.desk/skills").expanduser()
+        assert path.is_dir()
+
+
+def test_bom_prefixed_skill_file_is_parsed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _skill_env(monkeypatch) as (_, skills_dir):
+        skill_dir = skills_dir / "bom"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_bytes(
+            (
+                "\ufeff---\n"
+                "name: bom\n"
+                "description: BOM skill\n"
+                "allowed_tools: [read_file]\n"
+                "---\n"
+                "BOM body"
+            ).encode("utf-8")
+        )
+
+        skill = _loader().resolve("bom")
+        assert skill is not None
+        assert skill.description == "BOM skill"
+        assert skill.allowed_tools == ["read_file"]
+        assert "BOM body" in skill.system_prompt_template
+
+
+def test_utf16_skill_file_is_parsed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _skill_env(monkeypatch) as (_, skills_dir):
+        skill_dir = skills_dir / "utf16"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_bytes(
+            (
+                "---\n"
+                "name: utf16\n"
+                "description: UTF-16 skill\n"
+                "---\n"
+                "UTF16 body"
+            ).encode("utf-16")
+        )
+
+        skill = _loader().resolve("utf16")
+        assert skill is not None
+        assert skill.description == "UTF-16 skill"
+        assert "UTF16 body" in skill.system_prompt_template
+
+
+def test_allowed_tools_ignores_unrelated_frontmatter_lists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _skill_env(monkeypatch) as (_, skills_dir):
+        skill_dir = skills_dir / "metadata"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_text(
+            "---\n"
+            "name: metadata\n"
+            "description: Metadata lists\n"
+            "allowed_tools:\n"
+            "  - read_file  # 读取文件\n"
+            "  - bash\n"
+            "metadata:\n"
+            "  tags:\n"
+            "    - not-a-tool\n"
+            "---\n"
+            "Body",
+            encoding="utf-8",
+        )
+
+        skill = _loader().resolve("metadata")
+        assert skill is not None
+        assert skill.allowed_tools == ["read_file", "bash"]
+
+
+def test_unsafe_skill_name_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _skill_env(monkeypatch) as (_, skills_dir):
+        assert _loader().resolve("../outside") is None
+        assert _loader().resolve(r"..\outside") is None
+        skill_dir = skills_dir / "evil"
+        skill_dir.mkdir()
+        (skill_dir / "SKILL.md").write_text(
+            "---\nname: ../evil\ndescription: Unsafe\n---\nBody",
+            encoding="utf-8",
+        )
+        assert _loader().resolve("evil") is None
+
+
+def test_root_readme_is_not_listed_as_skill(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _skill_env(monkeypatch) as (_, skills_dir):
+        (skills_dir / "README.md").write_text("# Skills\n", encoding="utf-8")
+        assert "README" not in _loader().list_all()
+
+
 def test_directory_skill_defaults_name_to_parent(monkeypatch: pytest.MonkeyPatch) -> None:
     with _skill_env(monkeypatch) as (_, skills_dir):
         skill_dir = skills_dir / "plain"

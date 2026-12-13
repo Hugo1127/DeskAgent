@@ -720,6 +720,9 @@ class DeskTuiApp(App[None]):
             popup = self.query_one(SlashCompleteWidget)
             popup.set_query(query)
         except NoMatches:
+            # 每次打开补全都重新扫描：用户新放入 ~/.desk/skills 的 Skill
+            # 无需重启 TUI 即可出现在 / 补全里。
+            self._slash_items = self._build_slash_items()
             popup = SlashCompleteWidget(self._slash_items)
             self.mount(popup, before="#prompt")
             popup.set_query(query)

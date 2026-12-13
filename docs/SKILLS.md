@@ -1,14 +1,18 @@
 # Skills 加载与执行机制（SKILLS）
 
-> 状态：**长期设计稿；多路径发现 / 资源访问 / 管理面尚未落地**。
+> 状态：**用户全局 Skill 已落地；额外 root / 资源访问 / 管理面尚未落地**。
 > **已落地的加载流程架构**见 [docs/SKILL_LOADING.md](SKILL_LOADING.md)：
 > `skill_catalog`（判断闸门）→ `use_skill`（一次只加载一个）。
 > **已落地的目录结构**：内置 Skill 已迁移为 Claude Skills / Agent Skills 风格的
 > `name/SKILL.md` 目录式布局（每个 Skill 一个文件夹）；扁平 `name.md` 仅作为用户旧格式兼容。
-> 本文档继续作为「多 root 发现、Skill root 路径白名单、CLI/TUI/Web 管理面」的设计参考；
+> **已落地的用户 Skill 发现**：全局 `~/.desk/skills`（Windows：
+> `C:\Users\<user>\.desk\skills`）下的 `name/SKILL.md` 与 `name.md` 都会被加载；
+> daemon 启动时自动创建该目录；frontmatter 缺省 `name` 用目录名；UTF-8 / UTF-16 BOM 容错；
+> 目录名与 frontmatter `name` 不一致时按声明名加载。
+> 本文档继续作为「额外 root 发现、Skill root 路径白名单、CLI/TUI/Web 管理面」的设计参考；
 > 本期不实现这些多路径能力。
 > 目标：让用户自己的 Skill（任意目录、Claude-style `SKILL.md`）既能被模型自动发现，也能真正执行其脚本与资源；同时保持对现有 `.desk/skills/*.md` 的兼容。
-> 结论：现有 `SkillLoader` 只完成了「发现」，还缺「技能根目录」「路径策略」「管理面」三块（模型侧加载入口已按 SKILL_LOADING 实现）。
+> 结论：现有 `SkillLoader` 已能发现并加载全局用户 Skill；「技能根目录」「路径策略」「管理面」三块仍未实现（模型侧加载入口已按 SKILL_LOADING 实现）。
 
 ## 1. 结论
 
@@ -38,11 +42,13 @@
 
 `SkillLoader`（`src/desk_agent/core/skills/loader.py`）已经支持：
 
-- 三级查找：项目 `.desk/skills` > 用户 `~/.desk/skills` > 内建 `core/skills/builtin`；
+- 三级查找：项目 `.desk/skills` > 用户全局 `~/.desk/skills` > 内建 `core/skills/builtin`；
+- **用户全局目录**：`~/.desk/skills`（Windows：`C:\Users\<user>\.desk\skills`），daemon 启动时自动创建；
 - 两种布局：目录式 `name/SKILL.md`（主格式，内置 Skill 已采用）与扁平 `name.md`（兼容旧用户 Skill）；
-- front-matter：`name`、`description`、`allowed_tools`；
-- `/name args` 触发：`SessionManager.send_message` 解析，展开成 `goal` + `system_prompt_override` + `tool_whitelist`；
-- TUI 斜杠补全：`tui/app.py` 在客户端本地 `new SkillLoader()` 列出候选。
+- front-matter：`name`、`description`、`allowed_tools`（也接受 `allowed-tools` / inline list）；
+- 容错：UTF-8 / UTF-16 BOM、CRLF、frontmatter 缺省 `name` 用目录名、目录名与 `name` 不一致时按声明名回退查找；
+- `/name args` 触发：`SessionManager.send_message` 解析，展开成 `goal` + `system_prompt_extra` + `tool_whitelist`；
+- TUI 斜杠补全：`tui/app.py` 在客户端本地 `new SkillLoader()` 列出候选，打开补全时重新扫描。
 
 ### 2.2 实测
 
@@ -99,7 +105,7 @@ system_prompt_override = skill.system_prompt_template
 
 #### P1-1：发现面碎片化
 
-- `.desk/skills` 是 CWD 相对路径（`skills/loader.py:85`），daemon 的 cwd 取决于启动目录；
+- 项目 `.desk/skills` 仍是 CWD 相对路径（`skills/loader.py`），daemon 的 cwd 取决于启动目录；用户全局 `~/.desk/skills` 已改为基于 home 的绝对路径；
 - TUI 在客户端本地再建一个 loader（`tui/app.py:595`），和 core 可能看到不同集合；
 - Web 没有任何 Skill 列表或补全；
 - 没有 `desk skill` 管理命令。
@@ -203,6 +209,23 @@ src/desk_agent/core/skills/builtin/
 ~/.desk/skills/foo/SKILL.md           # 目录式（主格式），root = ~/.desk/skills/foo
 ```
 
+用户全局 Skill 的最小示例（Windows 路径为
+`C:\Users\<user>\.desk\skills\hello\SKILL.md`）：
+
+```markdown
+---
+name: hello
+description: 用一句话向用户问好
+allowed_tools:
+  - read_file
+---
+请用中文向用户问好，并复述 $ARGUMENTS。
+```
+
+`name`、`description`、`allowed_tools` 都可省略：省略 `name` 时使用目录名，
+省略 `description` 时 catalog 显示 `(no description)`。保存后无需改配置；
+daemon 会在下一次 `skill_catalog` 时重新扫描（TUI 的 `/` 补全在打开时也会重新扫描）。
+
 ### 4.3 front-matter
 
 ```yaml
@@ -242,9 +265,9 @@ metadata:
 | 优先级 | 路径 | origin | 说明 |
 |---|---|---|---|
 | 10 | `<package>/skills/builtin` | `builtin` | 随包分发，只读 |
-| 20 | `~/.desk/skills` | `user` | 用户全局 |
-| 30 | `<project_root>/.desk/skills` | `project` | 项目本地 |
-| 40+ | `[skills].dirs` 中每一项 | `config` | 按配置顺序递增 |
+| 20 | `~/.desk/skills` | `user` | 用户全局（已落地，daemon 自动创建） |
+| 30 | `<project_root>/.desk/skills` | `project` | 项目本地（保留既有行为，本期不扩展） |
+| 40+ | `[skills].dirs` 中每一项 | `config` | 按配置顺序递增（未实现） |
 
 `[skills].dirs` 允许绝对路径与 `~`；相对路径相对项目根解析。
 

@@ -2,7 +2,7 @@
 
 > 状态：**已实现**（架构层）。
 > 范围：模型如何「发现 → 判断 → 加载」Skill。
-> 不在本期：`docs/SKILLS.md` 中的多 root 发现、任意目录、Skill 资源路径白名单、
+> 不在本期：`docs/SKILLS.md` 中的额外 root / 任意目录、Skill 资源路径白名单、
 > `desk skill` 管理命令等。这些继续按设计稿排期，本文不重复。
 
 ## 1. 一句话结论
@@ -214,7 +214,7 @@ TUI / Web 不需要改动即可兼容（它们只读 `skill_name` / `arguments`�
 |---|---|
 | `core/skills/runtime.py` | `SkillRun` 状态机、catalog / 加载文本格式、上限常量 |
 | `core/skills/tools.py` | `SkillCatalogTool`、`UseSkillTool`、事件发布 |
-| `core/skills/loader.py` | 现有发现与解析（本次未改多 root） |
+| `core/skills/loader.py` | Skill 发现与解析；支持用户全局 `~/.desk/skills`、目录式 / 扁平布局、BOM 容错 |
 | `core/tools/base.py` / `registry.py` | `is_available()` 与 schema 过滤 |
 | `core/loop.py` | `SKILL_PROTOCOL` 注入 |
 | `core/context.py` | `system_prompt_extra`、Skill 协议追加、保留基础提示 |
@@ -242,6 +242,25 @@ TUI / Web 不需要改动即可兼容（它们只读 `skill_name` / `arguments`�
 > `task_create` / `task_update` / `task_list` / `task_get`，需要改成
 > 新 Skill 名或统一后的 `task`，否则对应工具不会出现在白名单 registry 中。
 
+### 9.2 用户全局 Skill
+
+用户不需要改配置，把 Skill 放进用户目录即可：
+
+```text
+C:\Users\<user>\.desk\skills\<skill-name>\SKILL.md
+# 或 Linux / macOS
+~/.desk/skills/<skill-name>/SKILL.md
+```
+
+- daemon 启动时自动创建 `~/.desk/skills`，创建失败只告警，不阻塞启动；
+- 目录式 `name/SKILL.md` 与扁平 `name.md` 都支持，同一目录下目录式优先；
+- `SKILL.md` 的 `name` 可省略（默认取目录名）；目录名与 `name` 不一致时，
+  按 frontmatter 声明名也能被 `use_skill` 找到；
+- 文件带 UTF-8 / UTF-16 BOM 或 CRLF 也能解析；
+- 查找优先级：项目 `.desk/skills` > 用户 `~/.desk/skills` > 内建；
+- 保存后无需重启 daemon：下一次 `skill_catalog` 会重新扫描；TUI 的 `/` 补全
+  在打开时重新扫描，因此新 Skill 也能立即出现在补全列表中。
+
 ## 10. 测试
 
 `tests/unit/test_skills.py` 覆盖：
@@ -260,6 +279,8 @@ TUI / Web 不需要改动即可兼容（它们只读 `skill_name` / `arguments`�
 `tests/unit/test_builtin_skills.py` 校验 3 个系统查询 Skill 能被解析、白名单为 `bash`；
 `tests/unit/test_task_tool.py` 校验 4 个旧 task 工具合并为 `task(action=...)` 后的
 create/update/list/get、依赖清理与旧工具名不再注册。
+`tests/unit/test_skills.py` 还覆盖用户全局 `~/.desk/skills` 的目录式 / 扁平发现、
+frontmatter 名与目录名不一致、BOM 解析、`allowed_tools` 不被无关列表污染。
 
 ## 11. 已知取舍与后续
 

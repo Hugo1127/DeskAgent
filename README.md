@@ -156,7 +156,7 @@ CLI 输入 `y/a/A/n/d/D`；TUI 用 ↑↓ + Enter 或数字 `1–6`，也可直�
 
 ## Skills 与子 Agent
 
-- **Skills**：Markdown front-matter 定义名称、描述、指令正文与工具白名单。内置 Skill 采用主流目录式布局 `name/SKILL.md`（与 Claude Skills / Agent Skills 的目录约定一致），用户旧的扁平 `name.md` 仍兼容。模型收到用户请求后先调用 `skill_catalog` 拿到全部 Skill 的 name + description，判断是否需要一个、哪一个是唯一选择；确定后调用 `use_skill` 加载，一次判断最多加载一个。任务进入下一阶段时再次 `skill_catalog` 判断，因此多 Skill 任务也走同一条闸门。常规工具在任何阶段都可直接使用，只有 Skill 加载受此约束；`/skill名 参数` 显式触发仍然保留（用户已完成选择，跳过 catalog）。查找优先级：项目本地 `.desk/skills/` > 用户全局 `~/.desk/skills/` > 内建 `src/desk_agent/core/skills/builtin/`
+- **Skills**：Markdown front-matter 定义名称、描述、指令正文与工具白名单。内置 Skill 采用主流目录式布局 `name/SKILL.md`（与 Claude Skills / Agent Skills 的目录约定一致），用户旧的扁平 `name.md` 仍兼容。**用户全局 Skill** 放在 `~/.desk/skills/<name>/SKILL.md`（Windows：`C:\Users\<你>\.desk\skills\<name>\SKILL.md`），daemon 启动时会自动创建该目录；缺省 `name` 用目录名，UTF-8 / UTF-16 BOM 也能解析。模型收到用户请求后先调用 `skill_catalog` 拿到全部 Skill 的 name + description，判断是否需要一个、哪一个是唯一选择；确定后调用 `use_skill` 加载，一次判断最多加载一个。任务进入下一阶段时再次 `skill_catalog` 判断，因此多 Skill 任务也走同一条闸门。常规工具在任何阶段都可直接使用，只有 Skill 加载受此约束；`/skill名 参数` 显式触发仍然保留（用户已完成选择，跳过 catalog）。查找优先级：项目本地 `.desk/skills/` > 用户全局 `~/.desk/skills/` > 内建 `src/desk_agent/core/skills/builtin/`
 - **内置系统查询 Skills**：`port-inspector`（端口占用与释放建议）、`installed-software`（已安装软件）、`system-health`（CPU / 内存 / 磁盘 / 进程 / 网络 / 电池 / GPU / OS）。原 `system_query` 工具已移除，系统查询改由 Skill 通过 `bash` 执行只读命令，因此会触发 shell 审批。
 - **子 Agent**：`spawn_agent` 在隔离冷启动上下文中派生子 Agent（前台阻塞 / 后台并行），事件桥接透传，TUI 嵌套展示；角色档案用 TOML 定义，优先级：项目本地 `.desk/agents/` > 用户全局 `~/.desk/agents/` > 内建
 - **MCP**：通过 `[[mcp.servers]]` 配置 stdio / TCP 外部工具服务器，工具以 `{server}__{tool}` 前缀注册，失败记录日志不影响 Core 启动

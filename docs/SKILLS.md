@@ -45,7 +45,7 @@ Skill 是一个 **Markdown 指令包**（front-matter + 正文），不是代码
 ```
 
 - 同一 root 内目录式优先于同名扁平文件；根目录下的 `README.md` / `SKILL.md` 被忽略（不算 Skill）。
-- 保存后无需重启 daemon：下一次 `skill_catalog` 重新扫描；TUI 的 `/` 补全在打开时重新扫描。
+- 保存后无需重启 daemon：下一次 `skill_catalog` 重新扫描；TUI 和 Web 的 `/` 补全在打开时重新扫描。
 
 ## 3. front-matter 规范
 

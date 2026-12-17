@@ -10,6 +10,25 @@ const ESCAPE_MAP = {
   "'": "&#39;",
 };
 
+// 统一的线性图标。只包含静态常量路径，不接受外部输入。
+const ICON_PATHS = {
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  send: '<path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/>',
+  compress: '<path d="m14 10 7-7"/><path d="M20 10h-6V4"/><path d="m3 21 7-7"/><path d="M4 14h6v6"/>',
+  "log-out": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
+  refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  dashboard: '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+  history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+  sparkles: '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/><path d="M5 3v4"/><path d="M19 17v4"/><path d="M3 5h4"/><path d="M17 19h4"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+  "shield-alert": '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+};
+
+let permissionModalSequence = 0;
+
 // HTML 转义：仅当把文本注入 innerHTML 时使用（el 的文本节点已天然安全，无需调用）
 export function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ESCAPE_MAP[c]);
@@ -38,6 +57,20 @@ export function el(tag, attrs = {}, ...children) {
     }
   }
   return node;
+}
+
+// 创建品牌标记（纯装饰，对辅助技术隐藏）。
+export function brandMark() {
+  const mark = el("span", { class: "brand-mark", "aria-hidden": "true" });
+  mark.innerHTML = '<svg viewBox="0 0 28 28" width="28" height="28" focusable="false"><rect x="1" y="1" width="26" height="26" rx="8"/><path d="m8 10 4 4-4 4M14.5 18h5.5"/></svg>';
+  return mark;
+}
+
+// 创建统一线性图标。name 来自下方的静态图标表。
+export function icon(name, size = 18) {
+  const holder = el("span", { class: "icon", "aria-hidden": "true" });
+  holder.innerHTML = `<svg class="icon" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICON_PATHS[name] || ""}</svg>`;
+  return holder.firstElementChild;
 }
 
 // 格式化 JSON（缩进 2）
@@ -75,15 +108,19 @@ export function paramSummary(toolName, params) {
 
 // 可折叠工具调用卡片。返回 { root, finish(output, elapsed), fail(error, elapsed) }
 export function toolCard(toolName, params) {
+  const status = el("span", { class: "tc-status" },
+    el("span", { class: "tc-status-dot", "aria-hidden": "true" }),
+    "…",
+  );
   const summary = el("summary", { class: "tc-summary" },
     el("span", { class: "tc-badge" }, "tool"),
     el("span", { class: "tc-name" }, toolName),
     el("span", { class: "tc-params" }, paramSummary(toolName, params)),
-    el("span", { class: "tc-status" }, "…"),
+    status,
+    el("span", { class: "tc-chevron", "aria-hidden": "true" }, icon("chevron-right", 16)),
   );
   const body = el("div", { class: "tc-body" });
   const root = el("details", { class: "tool-card" }, summary, body);
-  const status = summary.querySelector(".tc-status");
 
   function renderBody(output, elapsed, isError) {
     body.replaceChildren(
@@ -103,12 +140,12 @@ export function toolCard(toolName, params) {
     root,
     finish(output, elapsed) {
       root.classList.add("done");
-      status.textContent = "✓ done";
+      status.replaceChildren(icon("check", 14), "Done");
       renderBody(output, elapsed, false);
     },
     fail(error, elapsed) {
       root.classList.add("failed");
-      status.textContent = "✗ failed";
+      status.replaceChildren(icon("x", 14), "Failed");
       renderBody(error, elapsed, true);
     },
   };
@@ -148,7 +185,8 @@ export function permissionModal(perm, onDecision, onPreview) {
       "点击下方按钮查看 dry-run 预览（只读分析，不执行命令）"),
   );
   const previewBtn = el("button", {
-    class: "btn btn-ghost btn-sm",
+    type: "button",
+    class: "btn btn-ghost btn-sm btn-preview",
     text: "Dry-run preview",
     disabled: !onPreview,
     title: "预览策略决策链与工具副作用（不执行）",
@@ -158,21 +196,30 @@ export function permissionModal(perm, onDecision, onPreview) {
   let submitting = false;
   let settled = false;
 
-  const buttons = choices.map(([decision, label, kind]) =>
-    el("button", {
-      class: "btn btn-" + kind,
+  const groups = { allow: [], deny: [] };
+  const buttons = choices.map(([decision, label, kind]) => {
+    const button = el("button", {
+      type: "button",
+      class: "btn btn-" + kind + (decision === "allow_once" ? " btn-decision-primary" : ""),
       onclick: () => submit(decision),
-    }, label),
-  );
+    }, label);
+    groups[kind].push(button);
+    return button;
+  });
 
+  const titleId = "permission-title-" + (++permissionModalSequence);
   const overlay = el("div", { class: "modal-overlay" });
   const dialog = el("div", {
     class: "modal",
     role: "dialog",
     "aria-modal": "true",
+    "aria-labelledby": titleId,
     tabindex: "-1",
   },
-    el("div", { class: "modal-title" }, "Permission required"),
+    el("div", { class: "modal-title", id: titleId },
+      icon("shield-alert", 22),
+      el("span", {}, "Permission required"),
+    ),
     el("div", { class: "modal-tool" },
       el("span", { class: "tc-badge" }, "tool"),
       el("strong", {}, toolName),
@@ -180,15 +227,21 @@ export function permissionModal(perm, onDecision, onPreview) {
     preview ? el("div", { class: "modal-preview" }, preview) : null,
     tier ? el("div", { class: "modal-reason" },
       el("span", { class: "modal-tier" }, tier),
-      decisionReason ? "  " + decisionReason : "",
+      decisionReason ? el("span", { class: "modal-reason-text" }, decisionReason) : null,
     ) : null,
     forced ? el("div", { class: "modal-forced" },
-      "⚠ 命中安全屏障（黑名单 / 越界路径），本次仅支持单次允许 / 拒绝") : null,
+      icon("shield-alert", 16),
+      el("span", {}, "命中安全屏障（黑名单 / 越界路径），本次仅支持单次允许 / 拒绝"),
+    ) : null,
     params && Object.keys(params).length
       ? el("pre", { class: "modal-params" }, formatJson(params))
       : null,
     previewArea,
-    el("div", { class: "modal-actions" }, previewBtn, ...buttons),
+    el("div", { class: "modal-actions" + (forced ? " choices-2" : "") },
+      previewBtn,
+      el("div", { class: "modal-group", role: "group", "aria-label": "Allow" }, ...groups.allow),
+      el("div", { class: "modal-group", role: "group", "aria-label": "Deny" }, ...groups.deny),
+    ),
     status,
     el("div", { class: "modal-hint" },
       forced

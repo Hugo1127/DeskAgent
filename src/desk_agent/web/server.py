@@ -184,6 +184,11 @@ def _build_app(config: DeskConfig, web_config: WebServerConfig, bridge: CoreBrid
         require_auth(request)
         return await call("session.list", {})
 
+    @app.get("/api/skills")
+    async def list_skills(request: Request) -> dict[str, Any]:
+        require_auth(request)
+        return await call("skill.list", {})
+
     @app.post("/api/sessions")
     async def create_session(request: Request, body: CreateSessionBody) -> dict[str, Any]:
         require_auth(request)

@@ -13,6 +13,7 @@ const state = {
   maxSteps: 20,
   permissionTimeoutS: 60,
   sessions: [],
+  skills: [],
   currentSessionId: null,
   runs: [],
   busy: false,
@@ -116,6 +117,13 @@ export async function loadSessions() {
   const data = await api.listSessions();
   setState({ sessions: data.sessions || [] });
   return data;
+}
+
+export async function loadSkills() {
+  const data = await api.listSkills();
+  const skills = Array.isArray(data.skills) ? data.skills : [];
+  setState({ skills });
+  return skills;
 }
 
 export async function createSession() {

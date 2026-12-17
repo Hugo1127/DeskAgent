@@ -29,6 +29,9 @@ from desk_agent.core.bus.commands import (
     SessionSendMessageCommand,
     SessionSendMessageResult,
     SessionSummary,
+    SkillListCommand,
+    SkillListResult,
+    SkillSummary,
 )
 from desk_agent.core.bus.envelope import EventPushEnvelope
 from desk_agent.core.bus.events import (
@@ -112,6 +115,9 @@ _FIELD_TITLES_ZH: dict[str, str] = {
     "matched_rule": "命中规则",
     "preview_text": "预览文本",
     "safe": "是否安全",
+    "skills": "可用 Skill 列表",
+    "name": "名称",
+    "description": "描述",
 }
 
 
@@ -333,6 +339,12 @@ def generate() -> str:
         _model_section("SessionListResult", SessionListResult),
         "\n",
         _model_section("SessionSummary", SessionSummary),
+        "\n",
+        _model_section("SkillListCommand", SkillListCommand),
+        "\n",
+        _model_section("SkillListResult", SkillListResult),
+        "\n",
+        _model_section("SkillSummary", SkillSummary),
         "\n",
         _model_section("PermissionPreviewCommand", PermissionPreviewCommand,
             permission_preview_req_example),

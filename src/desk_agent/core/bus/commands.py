@@ -156,6 +156,19 @@ class SessionListResult(BaseModel):
     sessions: list[SessionSummary]
 
 
+class SkillListCommand(BaseModel):
+    type: Literal["skill.list"] = "skill.list"
+
+
+class SkillSummary(BaseModel):
+    name: str
+    description: str = ""
+
+
+class SkillListResult(BaseModel):
+    skills: list[SkillSummary]
+
+
 # 根据 type 字段决定命令类型的判别联合
 Command = Annotated[
     PingCommand
@@ -168,6 +181,7 @@ Command = Annotated[
     | PermissionRespondCommand
     | SessionCompactCommand
     | SessionListCommand
+    | SkillListCommand
     | PermissionPreviewCommand,
     Discriminator("type"),
 ]

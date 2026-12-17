@@ -323,6 +323,25 @@
 | `run_count` | `integer` | 是 | 运行次数 |
 | `run_ids` | `array`（默认: []） | 否 | Run Ids |
 
+### SkillListCommand
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `type` | `skill.list` | 否 | 类型 |
+
+### SkillListResult
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `skills` | `array` | 是 | 可用 Skill 列表 |
+
+### SkillSummary
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `name` | `string` | 是 | 名称 |
+| `description` | `string`（默认: ""） | 否 | 描述 |
+
 ### PermissionPreviewCommand
 
 | 字段 | 类型 | 必填 | 说明 |

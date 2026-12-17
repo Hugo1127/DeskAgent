@@ -19,7 +19,7 @@ DeskAgent 是一个**本地 AI Agent 运行时**（mini 版 Claude Code）：常
 | Skills | 固定流程 `skill_catalog`（判断闸门）→ `use_skill`（一次只加载一个），含 7 个内置 Skill |
 | 子 Agent + MCP | `spawn_agent` 前台 / 后台编排、事件桥接；MCP 支持 stdio / TCP 外部工具 |
 | 图片多模态 | `read_image` 把图片转成视觉内容块交给模型识别，不引入 OCR 依赖 |
-| 多端 UI | Textual TUI（流式渲染、内联审批、`/` 补全、`--replay`）；Web（FastAPI 桥接 + 零构建 SPA：聊天、6 种决策审批、会话管理、运行回放、仪表盘） |
+| 多端 UI | Textual TUI（流式渲染、内联审批、`/` 补全、`--replay`）；Web（FastAPI 桥接 + 零构建 SPA：聊天、6 种决策审批、会话管理、运行回放、仪表盘、`/` 补全） |
 
 ## 架构
 

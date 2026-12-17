@@ -39,6 +39,9 @@ from desk_agent.core.bus.commands import (
     SessionSendMessageCommand,
     SessionSendMessageResult,
     SessionSummary,
+    SkillListCommand,
+    SkillListResult,
+    SkillSummary,
 )
 from desk_agent.core.bus.envelope import EventPushEnvelope
 from desk_agent.core.bus.events import SessionClosedEvent
@@ -92,6 +95,7 @@ class CoreApp:
         self._sessions: SessionManager | None = None
         self._permission_manager: PermissionManager | None = None
         self._mcp_manager: McpServerManager | None = None
+        self._skill_loader: SkillLoader | None = None
 
     # 处理 core.ping 请求，返回服务版本、运行时长和接收时间
     async def _ping_handler(self, params: dict[str, Any]) -> PongResult:
@@ -175,6 +179,17 @@ class CoreApp:
             for s in self._sessions.list_sessions()
         ]
         return SessionListResult(sessions=summaries)
+
+    # 返回当前可用的 Slash 补全项所需 Skill 摘要（名称 + 首行描述）
+    async def _skill_list_handler(self, params: dict[str, Any]) -> SkillListResult:
+        SkillListCommand.model_validate(params)
+        if self._skill_loader is None:
+            return SkillListResult(skills=[])
+        summaries: list[SkillSummary] = []
+        for skill in self._skill_loader.list_all_skills():
+            desc = skill.description.splitlines()[0] if skill.description else ""
+            summaries.append(SkillSummary(name=skill.name, description=desc))
+        return SkillListResult(skills=summaries)
 
     # 接收客户端权限审批响应，resolve 对应挂起的 Future
     async def _permission_respond_handler(self, params: dict[str, Any]) -> PermissionRespondResult:
@@ -303,6 +318,7 @@ class CoreApp:
         # 启动时确保用户全局目录存在（~/.desk/skills），用户可直接放入
         # <name>/SKILL.md；目录创建失败只告警，不影响 daemon 启动。
         skill_loader = SkillLoader()
+        self._skill_loader = skill_loader
         try:
             user_skill_dir = SkillLoader.ensure_user_skills_dir()
             logger.info("skills: user directory %s", user_skill_dir)
@@ -359,6 +375,7 @@ class CoreApp:
         server.register("session.send_message", self._session_send_handler)
         server.register("session.get_history", self._session_history_handler)
         server.register("session.list", self._session_list_handler)
+        server.register("skill.list", self._skill_list_handler)
         server.register("session.close", self._session_close_handler)
         server.register("permission.respond", self._permission_respond_handler)
         server.register("permission.preview", self._permission_preview_handler)

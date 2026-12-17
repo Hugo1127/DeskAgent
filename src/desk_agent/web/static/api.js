@@ -50,6 +50,7 @@ export const api = {
   login: (token) => request("POST", "/api/login", { token }),
   status: () => request("GET", "/api/status"),
   listSessions: () => request("GET", "/api/sessions"),
+  listSkills: () => request("GET", "/api/skills"),
   createSession: (mode = "chat", title = "") =>
     request("POST", "/api/sessions", { mode, title }),
   history: (sessionId) => request("GET", `/api/sessions/${encodeURIComponent(sessionId)}/history`),

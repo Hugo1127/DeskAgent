@@ -2,7 +2,7 @@
 
 import { getState, loadRuns } from "../store.js";
 import { connectReplayWS } from "../ws.js";
-import { el, formatTime, toolCard } from "../components.js";
+import { el, formatTime, icon, toolCard } from "../components.js";
 
 export function initRuns(root) {
   const list = el("div", { class: "runs-list" });
@@ -11,10 +11,14 @@ export function initRuns(root) {
   root.appendChild(layout);
 
   let replayConn = null;
+  let selectedRunId = null;
 
   function showEmpty() {
     viewer.replaceChildren(
-      el("div", { class: "replay-empty" }, "Select a run to replay its event stream"),
+      el("div", { class: "replay-empty" },
+        el("span", { class: "empty-icon", "aria-hidden": "true" }, icon("history", 28)),
+        el("span", { class: "empty-title" }, "Select a run to replay its event stream"),
+      ),
     );
   }
 
@@ -22,19 +26,29 @@ export function initRuns(root) {
     const { runs } = getState();
     list.replaceChildren(
       el("div", { class: "runs-head" },
-        el("span", {}, "Runs"),
-        el("button", { class: "btn btn-ghost btn-sm", onclick: () => doLoad() }, "↻"),
+        el("span", { class: "runs-title" }, "Runs"),
+        el("button", {
+          type: "button",
+          class: "btn btn-ghost btn-sm",
+          title: "Refresh runs",
+          "aria-label": "Refresh runs",
+          onclick: () => doLoad(),
+        }, icon("refresh", 17)),
       ),
     );
     if (!runs.length) {
-      list.appendChild(el("div", { class: "session-empty" }, "No runs yet"));
+      list.appendChild(el("div", { class: "session-empty" }, "No runs yet. Start a chat to create one."));
     }
     for (const r of runs) {
-      const item = el("div", {
-        class: "run-item",
+      const active = r.run_id === selectedRunId;
+      const item = el("button", {
+        type: "button",
+        class: "run-item" + (active ? " active" : ""),
+        "data-run-id": r.run_id,
+        "aria-current": active ? "true" : null,
         onclick: () => doReplay(r.run_id),
       },
-        el("div", { class: "mono" }, r.run_id),
+        el("span", { class: "mono run-id" }, r.run_id),
         el("div", { class: "run-session" },
           (r.session_title || r.session_id) + " · " + formatTime(r.session_updated_at),
         ),
@@ -54,6 +68,13 @@ export function initRuns(root) {
 
   function doReplay(runId) {
     if (replayConn) replayConn.close();
+    selectedRunId = runId;
+    for (const item of list.querySelectorAll(".run-item")) {
+      const active = item.dataset.runId === runId;
+      item.classList.toggle("active", active);
+      if (active) item.setAttribute("aria-current", "true");
+      else item.removeAttribute("aria-current");
+    }
     const { csrfToken } = getState();
 
     viewer.replaceChildren(

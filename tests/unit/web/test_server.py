@@ -189,3 +189,27 @@ def test_runs_derived_from_sessions() -> None:
         # run_id 形如 YYYYMMDD-...，字典序即时间序，倒序
         assert [x["run_id"] for x in runs] == ["20260102-000000-b", "20260101-000000-a"]
         assert runs[0]["session_id"] == "sess-1"
+
+
+def test_skills_lists_from_daemon() -> None:
+    payload = {
+        "skills": [
+            {"name": "review", "description": "Review a path"},
+            {"name": "summarize", "description": "Summarize the session"},
+        ]
+    }
+    bridge = _FakeBridge(responses={"skill.list": payload})
+    with make_client(bridge) as client:
+        r = client.get("/api/skills")
+        assert r.status_code == 200
+        assert r.json() == payload
+        assert bridge.calls == [("skill.list", {})]
+
+
+def test_skills_requires_auth_when_configured() -> None:
+    bridge = _FakeBridge(responses={"skill.list": {"skills": []}})
+    with make_client(bridge, token="secret") as client:
+        assert client.get("/api/skills").status_code == 401
+        r = client.get("/api/skills", headers={"Authorization": "Bearer secret"})
+        assert r.status_code == 200
+        assert r.json() == {"skills": []}

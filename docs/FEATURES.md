@@ -203,7 +203,7 @@ tier1 / tier2 命中即**强制 ASK**（`forced=True`、`bypassable_by_cache=Fal
 | 分级审批 / dry-run | 字母 + `p` | 键盘 + 鼠标 + `p` | 按钮 + 弹窗预览 |
 | 历史事件查看 / 回放 | `desk trace`（只查看） | `--replay <run_id>` | 运行视图（列表 + 回放） |
 | 手动压缩 | — | `/compact` | 会话操作 |
-| Skill 补全 | — | `/` 补全 | — |
+| Skill 补全 | — | `/` 补全（命令 + Skill） | `/` 补全（命令 + Skill，方向键 + 鼠标选择） |
 | 会话列表 | — | — | 仪表盘 + 侧栏 |
 
 Web 走 HTTP/REST + WebSocket，不是直连 IPC：`desk-web` 是桥接客户端（daemon 未就绪时持续重连，
@@ -213,7 +213,7 @@ UI 显示离线）。安全上除 `web.token`（Bearer）外还有 CSRF cookie/h
 TUI 重连会新建一个 session，原会话历史仍可通过回放查看。`desk chat` / `desk run` 没有自动重连，断线即退出。
 
 主要 REST 接口：`/api/bootstrap`、`/api/login`、`/api/status`、`/api/sessions`（增删查 / 关闭 / compact）、
-`/api/permission/respond`、`/api/permission/preview`、`/api/runs`，实时流在 `/ws`（可带 `?replay=<run_id>`）。
+`/api/skills`、`/api/permission/respond`、`/api/permission/preview`、`/api/runs`，实时流在 `/ws`（可带 `?replay=<run_id>`）。
 
 ## 8. 扩展能力
 

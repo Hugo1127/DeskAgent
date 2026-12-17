@@ -18,7 +18,7 @@ import { connectLiveWS } from "./ws.js";
 import { initChat } from "./views/chat.js";
 import { initDashboard } from "./views/dashboard.js";
 import { initRuns } from "./views/runs.js";
-import { el } from "./components.js";
+import { brandMark, el, icon } from "./components.js";
 
 let liveWS = null;
 let cleanupView = null;
@@ -34,29 +34,41 @@ const viewFactories = {
 
 function buildShell() {
   const app = document.getElementById("app");
-  const daemonDot = el("span", { class: "status-dot status-dot-off" });
-  const statusText = el("span", { class: "topbar-status" }, "connecting…");
+  const daemonDot = el("span", { class: "status-dot status-dot-off", "aria-hidden": "true" });
+  const statusText = el("span", {
+    class: "topbar-status",
+    role: "status",
+    "aria-live": "polite",
+  }, "connecting…");
   const logoutBtn = el("button", {
+    type: "button",
     class: "btn btn-ghost btn-sm",
     hidden: true,
     onclick: () => {
       logout();
       location.reload();
     },
-  }, "Logout");
+  }, icon("log-out", 16), el("span", {}, "Logout"));
 
   const topbar = el("header", { class: "topbar" },
-    el("span", { class: "brand" }, "DeskAgent"),
-    daemonDot,
-    statusText,
+    el("span", { class: "brand" }, brandMark(), el("span", { class: "brand-name" }, "DeskAgent")),
+    el("span", { class: "daemon-state" }, daemonDot, statusText),
     el("span", { class: "spacer" }),
     logoutBtn,
   );
 
-  const nav = el("nav", { class: "nav" },
-    el("button", { class: "nav-btn", "data-view": "chat" }, "Chat"),
-    el("button", { class: "nav-btn", "data-view": "dashboard" }, "Dashboard"),
-    el("button", { class: "nav-btn", "data-view": "runs" }, "Runs"),
+  function navButton(view, iconName, label) {
+    return el("button", {
+      type: "button",
+      class: "nav-btn",
+      "data-view": view,
+    }, icon(iconName, 18), el("span", {}, label));
+  }
+
+  const nav = el("nav", { class: "nav", "aria-label": "Views" },
+    navButton("chat", "chat", "Chat"),
+    navButton("dashboard", "dashboard", "Dashboard"),
+    navButton("runs", "history", "Runs"),
   );
   const view = el("main", { class: "view", id: "view" });
 
@@ -71,11 +83,11 @@ function buildShell() {
   on("state", () => {
     const s = getState();
     const online = s.online && s.connected;
-    daemonDot.className = "status-dot " + (s.online ? "status-dot-on" : "status-dot-off");
+    daemonDot.className = "status-dot " + (online ? "status-dot-on" : "status-dot-off");
     if (!s.connected) statusText.textContent = "reconnecting…";
     else if (!s.online) statusText.textContent = "daemon offline";
     else statusText.textContent = "daemon " + s.version;
-    logoutBtn.hidden = !s.authRequired;
+    logoutBtn.hidden = !(s.authRequired && s.authenticated);
   });
 }
 
@@ -93,7 +105,10 @@ function showView(name) {
   const factory = viewFactories[name] || viewFactories.chat;
   cleanupView = factory(view);
   document.querySelectorAll(".nav-btn").forEach((b) => {
-    b.classList.toggle("active", b.dataset.view === name);
+    const active = b.dataset.view === name;
+    b.classList.toggle("active", active);
+    if (active) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
   });
 }
 
@@ -148,27 +163,37 @@ function showLogin() {
     type: "password",
     class: "login-input",
     placeholder: "Enter DESK_WEB_TOKEN",
+    "aria-label": "Access token",
+    autocomplete: "off",
   });
   const error = el("div", { class: "login-error" });
+  const loginBtn = el("button", {
+    type: "button",
+    class: "btn btn-primary",
+    onclick: async () => {
+      const val = input.value.trim();
+      if (!val) return;
+      error.textContent = "";
+      try {
+        await login(val);
+        start();
+      } catch (e) {
+        error.textContent = "Login failed: " + e.message;
+      }
+    },
+  }, "Login");
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      loginBtn.click();
+    }
+  });
 
   view.appendChild(el("div", { class: "login" },
     el("h2", {}, "Login required"),
     el("p", { class: "login-hint" }, "This desk-web instance requires a token."),
     input,
-    el("button", {
-      class: "btn btn-primary",
-      onclick: async () => {
-        const val = input.value.trim();
-        if (!val) return;
-        error.textContent = "";
-        try {
-          await login(val);
-          start();
-        } catch (e) {
-          error.textContent = "Login failed: " + e.message;
-        }
-      },
-    }, "Login"),
+    loginBtn,
     error,
   ));
   input.focus();

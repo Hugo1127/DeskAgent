@@ -26,6 +26,8 @@ from desk_agent.core.bus.commands import (
     PermissionRespondCommand,
     PermissionRespondResult,
     PongResult,
+    SessionCancelCommand,
+    SessionCancelResult,
     SessionCloseCommand,
     SessionCloseResult,
     SessionCompactCommand,
@@ -39,6 +41,8 @@ from desk_agent.core.bus.commands import (
     SessionSendMessageCommand,
     SessionSendMessageResult,
     SessionSummary,
+    SessionTimelineCommand,
+    SessionTimelineResult,
     SkillListCommand,
     SkillListResult,
     SkillSummary,
@@ -154,12 +158,31 @@ class CoreApp:
         run_id = await self._sessions.send_message(cmd.session_id, cmd.content)
         return SessionSendMessageResult(run_id=run_id)
 
+    # 提前结束指定 session 当前活跃 run；空闲 session 返回 cancelled=False
+    async def _session_cancel_handler(self, params: dict[str, Any]) -> SessionCancelResult:
+        assert self._sessions is not None
+        cmd = SessionCancelCommand.model_validate(params)
+        cancelled, run_id = self._sessions.cancel(cmd.session_id)
+        return SessionCancelResult(cancelled=cancelled, run_id=run_id)
+
     # 返回 session 的完整 Anthropic messages 历史
     async def _session_history_handler(self, params: dict[str, Any]) -> SessionGetHistoryResult:
         assert self._sessions is not None
         cmd = SessionGetHistoryCommand.model_validate(params)
         messages = await self._sessions.get_history(cmd.session_id)
         return SessionGetHistoryResult(messages=messages)
+
+    # 返回 session 的 run_ids 与完整事件流快照，用于 Web 聊天恢复步骤/工具输出
+    async def _session_timeline_handler(self, params: dict[str, Any]) -> SessionTimelineResult:
+        assert self._sessions is not None
+        cmd = SessionTimelineCommand.model_validate(params)
+        run_ids, events = self._sessions.get_timeline(cmd.session_id)
+        return SessionTimelineResult(
+            session_id=cmd.session_id,
+            run_ids=run_ids,
+            events=events,
+            active_run_id=self._sessions.get_active_run_id(cmd.session_id),
+        )
 
     # 返回磁盘上所有会话摘要（按 updated_at 倒序），供 Web 仪表盘/侧栏展示
     async def _session_list_handler(self, params: dict[str, Any]) -> SessionListResult:
@@ -175,6 +198,7 @@ class CoreApp:
                 updated_at=s.updated_at,
                 run_count=len(s.run_ids),
                 run_ids=list(s.run_ids),
+                active_run_id=self._sessions.get_active_run_id(s.id),
             )
             for s in self._sessions.list_sessions()
         ]
@@ -373,7 +397,9 @@ class CoreApp:
         server.register("event.subscribe", self._subscribe_handler)
         server.register("session.create", self._session_create_handler)
         server.register("session.send_message", self._session_send_handler)
+        server.register("session.cancel", self._session_cancel_handler)
         server.register("session.get_history", self._session_history_handler)
+        server.register("session.timeline", self._session_timeline_handler)
         server.register("session.list", self._session_list_handler)
         server.register("skill.list", self._skill_list_handler)
         server.register("session.close", self._session_close_handler)

@@ -533,6 +533,15 @@ code,
   font-weight: 600;
 }
 
+.session-meta-running {
+  color: var(--accent-hover);
+  font-weight: 600;
+}
+
+.session-meta-running.is-stopping {
+  color: var(--yellow);
+}
+
 .session-close {
   position: absolute;
   top: 50%;
@@ -671,6 +680,11 @@ code,
   color: var(--red);
 }
 
+.line.stopped {
+  color: var(--yellow-text);
+  font-weight: 600;
+}
+
 .line.muted {
   color: var(--muted);
 }
@@ -805,6 +819,10 @@ code,
   color: var(--red);
 }
 
+.tool-card.cancelled .tc-status {
+  color: var(--yellow);
+}
+
 .tc-chevron {
   display: inline-flex;
   align-items: center;
@@ -916,6 +934,116 @@ code,
 
 .input-row .btn {
   min-height: var(--control-h-lg);
+}
+
+/* ---- Send / stop button ---- */
+
+/* 发送与停止共用一个固定尺寸的圆形按钮，避免切换时宽度跳动。 */
+.input-row .send-btn {
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--control-h-lg);
+  min-width: var(--control-h-lg);
+  height: var(--control-h-lg);
+  min-height: var(--control-h-lg);
+  padding: 0;
+  border-radius: 50%;
+  color: var(--on-accent);
+  transition: background-color 150ms ease-out, border-color 150ms ease-out,
+    color 150ms ease-out, box-shadow 150ms ease-out, transform 100ms ease-out;
+}
+
+.input-row .send-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.input-row .send-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.input-row .send-btn:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 3px;
+}
+
+.send-glyph {
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.send-btn[data-mode="idle"] .send-glyph-idle {
+  display: inline-flex;
+}
+
+.send-btn[data-mode="running"] .send-glyph-run,
+.send-btn[data-mode="stopping"] .send-glyph-run {
+  position: relative;
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+}
+
+.send-glyph-idle .icon {
+  transform: translate(-1px, 1px);
+}
+
+/* 运行中：旋转进度环 + 中央停止方块（同一按钮可点击提前结束）。 */
+.send-spinner {
+  position: absolute;
+  inset: 0;
+  border: 2px solid rgba(6, 18, 31, 0.26);
+  border-top-color: var(--on-accent);
+  border-right-color: var(--on-accent);
+  border-radius: 50%;
+  animation: desk-spin 0.8s linear infinite;
+}
+
+.send-stop-square {
+  position: relative;
+  z-index: 1;
+  width: 8px;
+  height: 8px;
+  margin: auto;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+@keyframes desk-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* running 悬停/聚焦明确提示“停止” */
+.send-btn[data-mode="running"]:hover:not(:disabled),
+.send-btn[data-mode="running"]:focus-visible {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--red-ink);
+}
+
+.send-btn[data-mode="running"]:hover .send-spinner,
+.send-btn[data-mode="running"]:focus-visible .send-spinner {
+  border-color: rgba(27, 6, 5, 0.28);
+  border-top-color: var(--red-ink);
+  border-right-color: var(--red-ink);
+}
+
+.send-btn[data-mode="stopping"],
+.input-row .send-btn[data-mode="stopping"]:disabled {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+  color: var(--text);
+  opacity: 0.85;
+  cursor: progress;
+}
+
+.send-btn[data-mode="stopping"] .send-spinner {
+  border-color: rgba(238, 244, 250, 0.24);
+  border-top-color: var(--text);
+  border-right-color: var(--text);
 }
 
 /* ---- Slash-command completion ---- */
@@ -1165,6 +1293,96 @@ code,
   overflow-wrap: anywhere;
 }
 
+/* ---- Permission timeout countdown ---- */
+
+.perm-timer {
+  margin: 0 0 14px;
+  padding: 10px 12px 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  transition: background-color 180ms ease-out, border-color 180ms ease-out;
+}
+
+.perm-timer-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-soft);
+}
+
+.perm-timer-head .icon {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+
+.perm-timer-text {
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+}
+
+.perm-timer-track {
+  height: 4px;
+  margin-top: 8px;
+  overflow: hidden;
+  background: rgba(147, 164, 182, 0.18);
+  border-radius: 999px;
+}
+
+.perm-timer-fill {
+  width: 100%;
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width 250ms linear, background-color 180ms ease-out;
+}
+
+.perm-timer.is-warn {
+  background: var(--yellow-soft);
+  border-color: var(--yellow-border);
+}
+
+.perm-timer.is-warn .perm-timer-head,
+.perm-timer.is-warn .perm-timer-head .icon {
+  color: var(--yellow-text);
+}
+
+.perm-timer.is-warn .perm-timer-fill {
+  background: var(--yellow);
+}
+
+.perm-timer.is-warn .perm-timer-head .icon {
+  animation: perm-warn-pulse 1s ease-in-out infinite;
+}
+
+.perm-timer.is-timed-out {
+  background: var(--red-soft);
+  border-color: var(--red-border);
+}
+
+.perm-timer.is-timed-out .perm-timer-head,
+.perm-timer.is-timed-out .perm-timer-head .icon {
+  color: var(--red);
+}
+
+.perm-timer.is-timed-out .perm-timer-fill {
+  background: var(--red);
+}
+
+@keyframes perm-warn-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.45;
+  }
+}
+
 .modal-preview {
   margin-bottom: 12px;
   padding: 10px 12px;
@@ -1323,6 +1541,34 @@ code,
   white-space: nowrap;
 }
 
+.modal-utility {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.modal-actions .btn-stop-run {
+  align-self: auto;
+  width: auto;
+  min-height: var(--control-h-sm);
+  padding: 0 12px;
+  gap: 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.modal-actions .btn-stop-run:hover:not(:disabled) {
+  background: var(--red-soft);
+  border-color: var(--red-border);
+  color: var(--red);
+}
+
+.modal-actions .btn-stop-run:disabled {
+  cursor: progress;
+}
+
 .modal-hint {
   margin-top: 16px;
   padding-top: 14px;
@@ -1343,6 +1589,10 @@ code,
 
 .modal-status.err {
   color: var(--red);
+}
+
+.modal-status.warn {
+  color: var(--yellow-text);
 }
 
 /* ---- Dashboard ---- */
@@ -1833,6 +2083,20 @@ code,
   .input-row .btn {
     flex: 1 1 0;
     padding: 0 14px;
+  }
+
+  /* 发送/停止保持圆形固定尺寸并靠右；Compact 占满剩余宽度 */
+  .input-row .send-btn {
+    order: 3;
+    flex: 0 0 auto;
+    width: var(--control-h-lg);
+    min-width: var(--control-h-lg);
+    padding: 0;
+  }
+
+  .input-row .compact-btn {
+    order: 2;
+    flex: 1 1 auto;
   }
 
   .slash-menu {

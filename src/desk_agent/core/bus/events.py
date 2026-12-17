@@ -16,6 +16,8 @@ class RunStartedEvent(BaseModel):
     run_id: str
     goal: str
     ts: str  # ISO 8601
+    # 所属会话；旧事件 / 无会话的 run 为空。多会话客户端据此关联新 run。
+    session_id: str = ""
 
 
 class RunFinishedEvent(BaseModel):
@@ -65,7 +67,8 @@ class ToolCallFailedEvent(BaseModel):
     run_id: str
     tool_use_id: str
     tool_name: str
-    # "runtime_error" | "timeout" | "schema_error" | "permission_denied" | "rate_limited"
+    # "runtime_error" | "timeout" | "schema_error" | "permission_denied"
+    # | "rate_limited" | "cancelled"
     error_class: str
     error_message: str
     elapsed_ms: int
@@ -165,6 +168,10 @@ class PermissionRequestedEvent(BaseModel):
     forced: bool = False
     # 人类可读的审批原因（为什么触发询问），可选字段
     decision_reason: str = ""
+    # 审批截止时间（UTC ISO 8601）；空表示不超时（permission.timeout_s=0）
+    expires_at: str = ""
+    # 本次审批的超时秒数；0 表示不超时。客户端可用于倒计时兜底 / 展示
+    timeout_s: float = 0.0
 
 
 class PermissionGrantedEvent(BaseModel):

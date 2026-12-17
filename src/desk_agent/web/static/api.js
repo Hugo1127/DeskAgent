@@ -54,8 +54,13 @@ export const api = {
   createSession: (mode = "chat", title = "") =>
     request("POST", "/api/sessions", { mode, title }),
   history: (sessionId) => request("GET", `/api/sessions/${encodeURIComponent(sessionId)}/history`),
+  timeline: (sessionId) =>
+    request("GET", `/api/sessions/${encodeURIComponent(sessionId)}/timeline`),
   sendMessage: (sessionId, content) =>
     request("POST", `/api/sessions/${encodeURIComponent(sessionId)}/messages`, { content }),
+  // 提前结束该 session 当前活跃 run；空闲/已结束返回 {cancelled:false, run_id:""}
+  cancelSession: (sessionId) =>
+    request("POST", `/api/sessions/${encodeURIComponent(sessionId)}/cancel`),
   closeSession: (sessionId) =>
     request("POST", `/api/sessions/${encodeURIComponent(sessionId)}/close`),
   compact: (sessionId, focus = "") =>

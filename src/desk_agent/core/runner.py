@@ -172,6 +172,7 @@ class AgentRunner:
             history = [{"role": "user", "content": goal}]
             notes = ""
         run_path.mkdir(parents=True, exist_ok=True)
+        session_id_str = session.id if session is not None else ""
 
         global_ctx = load_context_file(Path("~/.desk/context.md").expanduser())
         project_ctx = load_context_file(Path(".desk/context.md"))
@@ -200,9 +201,13 @@ class AgentRunner:
         )
         prefill_len = len(history)
 
-        async with EventWriter(run_path / "events.jsonl") as writer:
+        async with EventWriter(run_path / "events.jsonl", run_id=run_id) as writer:
             writer.subscribe(bus)
-            await bus.publish(RunStartedEvent(run_id=run_id, goal=goal, ts=_now()))
+            await bus.publish(
+                RunStartedEvent(
+                    run_id=run_id, goal=goal, ts=_now(), session_id=session_id_str
+                )
+            )
 
             cancelled = False
             try:
@@ -215,7 +220,6 @@ class AgentRunner:
                         self._trace,
                         include_payload=self._config.trace.include_llm_payload,
                     )
-                session_id_str = session.id if session is not None else ""
                 child_runs_dir = (
                     store.runs_dir(session.id)
                     if session is not None and store is not None
@@ -250,6 +254,13 @@ class AgentRunner:
             except asyncio.CancelledError:
                 cancelled = True
                 if not context.is_done():
+                    # 工具执行到一半被取消时补全 tool_result，避免下一轮 thread 消息不合法
+                    pending = context.close_pending_tool_uses()
+                    if pending:
+                        logger.info(
+                            "agent run cancelled with %d pending tool call(s) run_id=%s",
+                            pending, run_id,
+                        )
                     context.mark_failed("cancelled")
             except Exception:
                 logger.exception(

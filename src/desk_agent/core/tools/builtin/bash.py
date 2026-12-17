@@ -2,12 +2,35 @@ from __future__ import annotations
 
 import asyncio
 
+import psutil
 from pydantic import BaseModel, ConfigDict, Field
 
 from desk_agent.core.tools.base import BaseTool, ToolResult
 
 _MAX_OUTPUT_BYTES = 64 * 1024  # 64 KB
 _DEFAULT_TIMEOUT = 60
+
+
+# 尽最大努力终止 shell 及其子进程树（用户提前结束请求时调用）。
+# psutil 不可用或进程已退出时退回 proc.kill()，不向调用方抛异常。
+async def _kill_process_tree(proc: asyncio.subprocess.Process) -> None:
+    if proc.returncode is not None:
+        return
+    try:
+        parent = psutil.Process(proc.pid)
+        for child in parent.children(recursive=True):
+            try:
+                child.kill()
+            except psutil.Error:
+                pass
+        parent.kill()
+        return
+    except psutil.Error:
+        pass
+    try:
+        proc.kill()
+    except (ProcessLookupError, OSError):
+        pass
 
 
 class BashParams(BaseModel):
@@ -51,6 +74,10 @@ class BashTool(BaseTool):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
             )
+        except Exception as exc:
+            return ToolResult(content=str(exc), is_error=True, error_type="runtime_error")
+
+        try:
             try:
                 stdout_bytes, _ = await asyncio.wait_for(
                     proc.communicate(), timeout=timeout
@@ -63,6 +90,11 @@ class BashTool(BaseTool):
                     is_error=True,
                     error_type="timeout",
                 )
+            except asyncio.CancelledError:
+                # run 被提前结束：杀掉仍在执行的命令，别让子进程在后台继续跑
+                await _kill_process_tree(proc)
+                await proc.communicate()
+                raise
         except Exception as exc:
             return ToolResult(content=str(exc), is_error=True, error_type="runtime_error")
 

@@ -34,7 +34,7 @@ step += 1
 | 步数上限 | `max_steps`（默认 20，`DESK_MAX_STEPS` / `[agent] max_steps`） |
 | 工具执行 | 同一步内多个 tool_use 串行执行，单个工具失败不终止 run |
 | 输出被 `max_tokens` 截断 | 为未完成的 tool_use 补一条 error tool_result，保持消息配对合法 |
-| 取消 | `CancelledError` → run 标记 `cancelled`，事件与状态照常落盘 |
+| 取消 | `session.cancel` 结束当前活跃 run（Web 停止按钮 / TUI `Ctrl+C`）；`CancelledError` → run 标记 `cancelled`，补写被中断工具的 `tool_result` 后照常落盘，后续对话可继续 |
 | 上下文压缩 | 工具结果追加后、且 `context_pct >= auto_threshold` 时触发（见 §4） |
 
 ## 2. 事件流、trace 与回放
@@ -45,6 +45,8 @@ step += 1
   `session.*` / `permission.requested|granted|denied` / `subagent.started|finished` / `skill.invoked` /
   `context.compacted` / `log.line` / `core.started`。
 - **落盘**：每次 run 写 `~/.desk/sessions/<id>/runs/<run_id>/events.jsonl`，可逐条回放。
+- **并发隔离**：每个 `EventWriter` 只归档本 run 及其子 Agent 的事件；多个 session 可同时运行，
+  `events.jsonl` 互不串流（否则切回会话回放时会混入其他会话的步骤）。
 - **三层 trace**：`ipc`（请求 / 推送原文）、`event`（事件）、`llm`（请求与响应，可用
   `DESK_TRACE_INCLUDE_LLM_PAYLOAD=0` / `[trace] include_llm_payload=false` 只留摘要），
   `desk trace [run_id] --layer --direction --raw --follow` 过滤查看。
@@ -89,9 +91,10 @@ tier1 / tier2 命中即**强制 ASK**（`forced=True`、`bypassable_by_cache=Fal
 | 工具 | 默认 | 说明 |
 |---|---|---|
 | `read_file` / `list_dir` / `read_image` / `note_save` / `skill_catalog` / `use_skill` | ALLOW | 只读或纯文本加载 |
+| `agent_result` | ALLOW | 按 `run_id` 读取内存中后台子 Agent 的状态 / 最终结果，无外部副作用 |
 | `write_file` / `task` | ASK | 改文件 / 改任务状态 |
 | `bash` | ASK | 另有 deny 黑名单与越界启发式 |
-| `spawn_agent` / `agent_result` / MCP 工具 `{server}__{tool}` | ASK | 未在策略表登记 → 走兜底 ASK（原因显示「工具未登记策略，按默认 ask 处理」） |
+| `spawn_agent` / MCP 工具 `{server}__{tool}` | ASK | 未在策略表登记 → 走兜底 ASK（原因显示「工具未登记策略，按默认 ask 处理」） |
 
 内置工具的硬限制：文件类只接受 cwd 相对路径（拒绝绝对路径 / `..` / `~`）；`read_file` 超 512 KB 截断；
 `write_file` 上限 1 MB；`bash` 输出超 64 KB 截断，`timeout` 取值 1–120s（默认 60）。
@@ -101,14 +104,23 @@ tier1 / tier2 命中即**强制 ASK**（`forced=True`、`bypassable_by_cache=Fal
 | 端 | 操作 |
 |---|---|
 | CLI `desk chat` | `y`/`a`/`A`/`n`/`d`/`D` 六个字母，`p` 查看预览；屏障命中只接受 `y`/`n`（`p` 预览仍可用） |
-| TUI | ↑↓ + Enter、数字 `1`–`6`、字母 `y/a/A/n/d/D`、鼠标点击选项、`p` 预览 |
-| Web | 弹窗 6 个决策按钮 + 1 个「Dry-run preview」；屏障命中只剩 2 个决策按钮（预览按钮保留）；`Esc` = 拒绝本次，点遮罩不关闭 |
+| TUI | ↑↓ + Enter、数字 `1`–`6`、字母 `y/a/A/n/d/D`、鼠标点击选项、`p` 预览；界面显示审批超时倒计时 |
+| Web | 弹窗 6 个决策按钮 + 1 个「Dry-run preview」；屏障命中只剩 2 个决策按钮（预览按钮保留）；`Esc` = 拒绝本次，点遮罩不关闭；弹窗显示审批超时倒计时与进度条 |
 
 审批挂起期间：CLI 把后续输入当决策处理，TUI 禁用输入框并把边框标题改为 `permission required`；
 服务端判定后（超时 / 另一客户端已处理）Web 自动关闭弹窗、TUI 自动移除审批控件。
 
 审批超时（`DESK_PERMISSION_TIMEOUT_S`，默认 60s，`0` 不超时）按**拒绝**处理，决策值记为 `timeout`；
+倒计时由服务端下发的绝对截止时间 `permission.requested.expires_at` 计算（`0` / 空值不显示）。
 客户端断连或 session 关闭会让该 session 的全部待审批请求按 `deny_once` 收尾，不会永久挂起。
+
+运行中的请求可以提前结束：
+
+- **Web**：输入框旁发送按钮运行态显示旋转进度环与停止方块，点击即调用 `POST /api/sessions/<id>/cancel`；
+  停止后本次 run 以 `cancelled` 收尾、按钮回到发送态，仍可继续发送下一条消息。
+- **TUI**：运行中（含等待审批时）按 `Ctrl+C` 发送 `session.cancel` 结束当前请求；空闲时 `Ctrl+C` 退出。
+- 取消时正在执行的工具会被终止（bash 会终止子进程树），事件流补 `tool.call_failed(error_class="cancelled")`；
+  正在等待的审批自动回收，不会被误记为拒绝；被中断步骤会补错误 `tool_result`，保持 thread 消息序列合法。
 
 ### 3.5 dry-run 预览
 
@@ -201,6 +213,8 @@ tier1 / tier2 命中即**强制 ASK**（`forced=True`、`bypassable_by_cache=Fal
 |---|---|---|---|
 | 流式输出 | ✅ | ✅ 内联渲染 | ✅ WS 推送 |
 | 分级审批 / dry-run | 字母 + `p` | 键盘 + 鼠标 + `p` | 按钮 + 弹窗预览 |
+| 提前结束当前请求 | — | `Ctrl+C`（运行中取消，空闲退出） | 运行态发送按钮变停止按钮 |
+| 审批超时倒计时 | — | ✅ 弹窗内实时倒计时 | ✅ 弹窗内倒计时 + 进度条 |
 | 历史事件查看 / 回放 | `desk trace`（只查看） | `--replay <run_id>` | 运行视图（列表 + 回放） |
 | 手动压缩 | — | `/compact` | 会话操作 |
 | Skill 补全 | — | `/` 补全（命令 + Skill） | `/` 补全（命令 + Skill，方向键 + 鼠标选择） |
@@ -212,7 +226,11 @@ UI 显示离线）。安全上除 `web.token`（Bearer）外还有 CSRF cookie/h
 断线重连：TUI 每 2 秒重试连接、Web 桥接指数退避，重连后重新订阅（可带 `replay_from_run` 补历史）；
 TUI 重连会新建一个 session，原会话历史仍可通过回放查看。`desk chat` / `desk run` 没有自动重连，断线即退出。
 
-主要 REST 接口：`/api/bootstrap`、`/api/login`、`/api/status`、`/api/sessions`（增删查 / 关闭 / compact）、
+Web 聊天切换会话或从 Dashboard / Runs 返回时，会通过 `/api/sessions/<id>/timeline` 回放该会话的 run 事件流，
+补全已发生的步骤、工具卡片、输出和审批记录（没有事件日志的旧会话退回 thread 历史）；同时按
+`active_run_id` 恢复运行态与停止按钮。发送/停止按钮按**当前会话**判定运行态，多会话并行时互不干扰。
+
+主要 REST 接口：`/api/bootstrap`、`/api/login`、`/api/status`、`/api/sessions`（增删查 / 关闭 / cancel / compact / timeline）、
 `/api/skills`、`/api/permission/respond`、`/api/permission/preview`、`/api/runs`，实时流在 `/ws`（可带 `?replay=<run_id>`）。
 
 ## 8. 扩展能力
@@ -230,6 +248,7 @@ TUI 重连会新建一个 session，原会话历史仍可通过回放查看。`d
 |---|---|
 | Loop / 运行链路 | `core/loop.py`、`core/runner.py`、`core/context.py` |
 | 事件 / 落盘 / 回放 | `core/events/bus.py`、`core/events/writer.py`、`core/app.py` |
+| 取消 / 活跃 run 跟踪 | `core/session/manager.py`、`core/tools/invocation.py`、`core/tools/builtin/bash.py` |
 | 权限 | `core/permissions/policy.py`、`manager.py`、`preview.py`、`storage.py` |
 | 会话 / 压缩 | `core/session/`、`core/compact/compactor.py`、`compact/budget.py` |
 | 图片 | `core/llm/image_blocks.py`、`core/tools/builtin/read_image.py` |
@@ -239,4 +258,5 @@ TUI 重连会新建一个 session，原会话历史仍可通过回放查看。`d
 测试：`tests/unit/` 下 `test_skills.py`、`test_builtin_skills.py`、`test_permission_preview.py`、
 `test_policy_storage.py`、`test_ipc_auth.py`、`test_socket_server.py`、`test_server.py`、
 `test_read_image.py`、`test_task_tool.py`、`test_path_guards.py`、`test_session_list.py`、
-`test_tui_permission.py`（均为单元测试，无需启动 daemon）。
+`test_event_writer.py`、`test_permission_expiry.py`、`test_session_cancel.py`、
+`test_tui_permission.py`、`test_tui_cancel.py`（均为单元测试，无需启动 daemon）。

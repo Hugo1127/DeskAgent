@@ -105,6 +105,8 @@ DEFAULT_POLICIES: dict[str, ToolPolicy] = {
     "list_dir":   ToolPolicy(default=PermissionDecision.ALLOW),
     "task":       ToolPolicy(default=PermissionDecision.ASK),
     "note_save":  ToolPolicy(default=PermissionDecision.ALLOW),
+    # 仅按 run_id 读取内存中后台子 Agent 的状态 / 最终文本，无文件、命令或网络副作用
+    "agent_result": ToolPolicy(default=PermissionDecision.ALLOW),
     # Skill 发现 / 加载只读本地 Markdown 指令，不执行外部动作
     "skill_catalog": ToolPolicy(default=PermissionDecision.ALLOW),
     "use_skill": ToolPolicy(default=PermissionDecision.ALLOW),

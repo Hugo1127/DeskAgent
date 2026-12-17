@@ -74,6 +74,17 @@ class SessionSendMessageResult(BaseModel):
     run_id: str
 
 
+class SessionCancelCommand(BaseModel):
+    type: Literal["session.cancel"] = "session.cancel"
+    session_id: str
+
+
+class SessionCancelResult(BaseModel):
+    # 是否真的取消了活跃 run；空闲 / 已结束返回 False
+    cancelled: bool = False
+    run_id: str = ""
+
+
 class SessionGetHistoryCommand(BaseModel):
     type: Literal["session.get_history"] = "session.get_history"
     session_id: str
@@ -81,6 +92,19 @@ class SessionGetHistoryCommand(BaseModel):
 
 class SessionGetHistoryResult(BaseModel):
     messages: list[dict[str, Any]]
+
+
+class SessionTimelineCommand(BaseModel):
+    type: Literal["session.timeline"] = "session.timeline"
+    session_id: str
+
+
+class SessionTimelineResult(BaseModel):
+    session_id: str
+    run_ids: list[str] = []
+    events: list[dict[str, Any]] = []
+    # 快照生成时该 session 仍在执行的 run_id；空表示当前没有运行中的 run
+    active_run_id: str = ""
 
 
 class SessionCloseCommand(BaseModel):
@@ -150,6 +174,8 @@ class SessionSummary(BaseModel):
     run_count: int
     # Web 运行视图需要按 run 回放，因此同时下发 run_ids（旧客户端忽略即可）
     run_ids: list[str] = []
+    # 当前正在执行的 run（用于 Web 重连 / 切换会话后恢复停止按钮）
+    active_run_id: str = ""
 
 
 class SessionListResult(BaseModel):
@@ -176,7 +202,9 @@ Command = Annotated[
     | EventSubscribeCommand
     | SessionCreateCommand
     | SessionSendMessageCommand
+    | SessionCancelCommand
     | SessionGetHistoryCommand
+    | SessionTimelineCommand
     | SessionCloseCommand
     | PermissionRespondCommand
     | SessionCompactCommand

@@ -16,7 +16,6 @@ const state = {
   skills: [],
   currentSessionId: null,
   runs: [],
-  busy: false,
 };
 
 const listeners = new Map(); // key -> Set<fn>
@@ -58,12 +57,10 @@ export function onEvent(fn) {
   return on("daemon-event", fn);
 }
 
-// 分发 daemon 事件；顺带维护 busy 状态
+// 分发 daemon 事件。运行/停止状态由聊天视图按“当前会话”维护，
+// 不再使用全局 busy 字段（否则 A 会话运行中会错误阻塞空闲的 B 会话）。
 export function dispatchEvent(evt) {
   if (!evt) return;
-  if (evt.type === "session.waiting_for_input" || evt.type === "session.closed") {
-    if (state.busy) setState({ busy: false });
-  }
   emit("daemon-event", evt);
 }
 
@@ -85,7 +82,9 @@ export async function bootstrap() {
   state.version = data.version || "";
   state.model = data.default_model || "";
   state.maxSteps = data.max_steps || 20;
-  state.permissionTimeoutS = data.permission_timeout_s || 60;
+  // 0 是合法值（不超时），不能用 || 把 0 回退成 60。
+  const permissionTimeoutS = Number(data.permission_timeout_s);
+  state.permissionTimeoutS = Number.isFinite(permissionTimeoutS) ? permissionTimeoutS : 60;
   state.authenticated = !state.authRequired || !!getAuthToken();
   emit("state", {});
   return data;
@@ -137,18 +136,18 @@ export function switchSession(sessionId) {
   setState({ currentSessionId: sessionId });
 }
 
-// 发送消息：同步置 busy，失败时复位。成功响应（含 run_id）在整轮 run 结束后才返回，
-// 期间的渲染由 /ws 事件流驱动，故调用方通常 fire-and-forget。
-export async function sendMessage(content) {
-  const sid = state.currentSessionId;
+// 发送消息：成功响应（含 run_id）在整轮 run 结束后才返回，期间的渲染由 /ws 事件流驱动。
+// 调用方显式传入发送时所在的 session，避免切换会话后异步响应对不上。
+export async function sendMessage(content, sessionId = state.currentSessionId) {
+  const sid = sessionId;
   if (!sid) throw new Error("no active session");
-  setState({ busy: true });
-  try {
-    return await api.sendMessage(sid, content);
-  } catch (e) {
-    setState({ busy: false });
-    throw e;
-  }
+  return api.sendMessage(sid, content);
+}
+
+// 取消指定 session 当前活跃 run（无 body，CSRF 由 api.request 统一携带）
+export function cancelRun(sessionId = state.currentSessionId) {
+  if (!sessionId) return Promise.reject(new Error("no active session"));
+  return api.cancelSession(sessionId);
 }
 
 export function respondPermission(toolUseId, decision) {
@@ -180,4 +179,8 @@ export async function loadRuns() {
 
 export function loadHistory(sessionId) {
   return api.history(sessionId);
+}
+
+export function loadTimeline(sessionId) {
+  return api.timeline(sessionId);
 }

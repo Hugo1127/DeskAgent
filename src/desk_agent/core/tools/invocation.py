@@ -120,13 +120,21 @@ async def invoke_tool(
         async def _emit_permission(raw: dict[str, Any]) -> None:
             await bus.publish(PermissionRequestedEvent(**raw, run_id=run_id))
 
-        allowed, decision = await permission_manager.check_and_wait(
-            tool_use_id=tool_call.id,
-            tool_name=tool_call.name,
-            params=dict(tool_call.input),
-            session_id=session_id,
-            event_emitter=_emit_permission,
-        )
+        try:
+            allowed, decision = await permission_manager.check_and_wait(
+                tool_use_id=tool_call.id,
+                tool_name=tool_call.name,
+                params=dict(tool_call.input),
+                session_id=session_id,
+                event_emitter=_emit_permission,
+            )
+        except asyncio.CancelledError:
+            # 审批等待中用户提前结束 run：把工具卡片收尾为 cancelled 再向上取消
+            await _fail(
+                bus, run_id, tool_call,
+                "cancelled", "Cancelled by user.", elapsed(),
+            )
+            raise
         if allowed:
             if decision not in ("auto_allow",):
                 await bus.publish(
@@ -193,6 +201,14 @@ async def invoke_tool(
                 "timeout", f"tool timed out after {timeout}s", elapsed(),
                 attempt=attempt,
             )
+        except asyncio.CancelledError:
+            # 工具执行中被取消：子进程已由工具自行清理，这里只补事件让卡片收尾
+            await _fail(
+                bus, run_id, tool_call,
+                "cancelled", "Cancelled by user.", elapsed(),
+                attempt=attempt,
+            )
+            raise
         except Exception as exc:
             error_class = "runtime_error"
             error_message = str(exc)

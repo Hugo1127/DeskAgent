@@ -200,6 +200,11 @@ def _build_app(config: DeskConfig, web_config: WebServerConfig, bridge: CoreBrid
         require_auth(request)
         return await call("session.get_history", {"session_id": session_id})
 
+    @app.get("/api/sessions/{session_id}/timeline")
+    async def session_timeline(request: Request, session_id: str) -> dict[str, Any]:
+        require_auth(request)
+        return await call("session.timeline", {"session_id": session_id})
+
     @app.post("/api/sessions/{session_id}/messages")
     async def send_message(
         request: Request, session_id: str, body: SendMessageBody
@@ -218,6 +223,12 @@ def _build_app(config: DeskConfig, web_config: WebServerConfig, bridge: CoreBrid
         require_auth(request)
         require_csrf(request)
         return await call("session.close", {"session_id": session_id})
+
+    @app.post("/api/sessions/{session_id}/cancel")
+    async def cancel_session(request: Request, session_id: str) -> dict[str, Any]:
+        require_auth(request)
+        require_csrf(request)
+        return await call("session.cancel", {"session_id": session_id})
 
     @app.post("/api/sessions/{session_id}/compact")
     async def compact_session(

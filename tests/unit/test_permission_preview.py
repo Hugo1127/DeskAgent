@@ -116,6 +116,32 @@ def test_evaluate_wraps_trace() -> None:
     assert evaluate("read_file", {"path": "README.md"}) == PermissionDecision.ALLOW
 
 
+def test_agent_result_default_allow_while_spawn_agent_still_asks() -> None:
+    trace = trace_evaluate("agent_result", {"run_id": "child-run-id"})
+    assert trace.decision == PermissionDecision.ALLOW
+    assert trace.tier == "tier4_default"
+    assert trace.matched_rule == "tool default: allow"
+    assert trace.forced is False
+    assert evaluate("spawn_agent", {"description": "x", "prompt": "y"}) == (
+        PermissionDecision.ASK
+    )
+
+
+async def test_check_and_wait_agent_result_auto_allowed() -> None:
+    mgr = PermissionManager()
+    called: list[dict] = []
+
+    async def emit(raw: dict) -> None:
+        called.append(raw)
+
+    allowed, decision = await mgr.check_and_wait(
+        "t1", "agent_result", {"run_id": "child-run-id"}, "s", emit
+    )
+    assert allowed is True
+    assert decision == "auto_allow"
+    assert called == []
+
+
 async def test_manager_preview_reflects_session_cache() -> None:
     mgr = PermissionManager()
     # 无缓存：bash 默认 ask

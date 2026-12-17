@@ -103,6 +103,25 @@ def test_send_message_forwards_with_content() -> None:
         assert bridge.calls[0] == ("session.send_message", {"session_id": "sess-1", "content": "hello"})
 
 
+def test_cancel_session_forwards_and_requires_csrf() -> None:
+    bridge = _FakeBridge(
+        responses={"session.cancel": {"cancelled": True, "run_id": "run-1"}}
+    )
+    with make_client(bridge) as client:
+        r = client.post("/api/sessions/sess-1/cancel")
+        assert r.status_code == 403
+        assert bridge.calls == []
+
+        csrf = client.get("/api/bootstrap").json()["csrf_token"]
+        r = client.post(
+            "/api/sessions/sess-1/cancel",
+            headers={"X-CSRF-Token": csrf},
+        )
+        assert r.status_code == 200
+        assert r.json() == {"cancelled": True, "run_id": "run-1"}
+        assert bridge.calls[0] == ("session.cancel", {"session_id": "sess-1"})
+
+
 def test_permission_respond_forwards() -> None:
     bridge = _FakeBridge(responses={"permission.respond": {"ok": True}})
     with make_client(bridge) as client:
@@ -213,3 +232,17 @@ def test_skills_requires_auth_when_configured() -> None:
         r = client.get("/api/skills", headers={"Authorization": "Bearer secret"})
         assert r.status_code == 200
         assert r.json() == {"skills": []}
+
+
+def test_session_timeline_forwards() -> None:
+    payload = {
+        "session_id": "sess-1",
+        "run_ids": ["run-1"],
+        "events": [{"type": "step.started", "run_id": "run-1", "step": 1, "ts": "t1"}],
+    }
+    bridge = _FakeBridge(responses={"session.timeline": payload})
+    with make_client(bridge) as client:
+        r = client.get("/api/sessions/sess-1/timeline")
+        assert r.status_code == 200
+        assert r.json() == payload
+        assert bridge.calls == [("session.timeline", {"session_id": "sess-1"})]

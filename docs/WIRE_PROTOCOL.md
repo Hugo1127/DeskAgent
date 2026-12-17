@@ -272,6 +272,46 @@
 }
 ```
 
+### SessionCancelCommand
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `type` | `session.cancel` | 否 | 类型 |
+| `session_id` | `string` | 是 | 会话 ID |
+
+**示例：**
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "u-6",
+  "method": "session.cancel",
+  "params": {
+    "session_id": "sess-abc123def456"
+  }
+}
+```
+
+### SessionCancelResult
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `cancelled` | `boolean`（默认: false） | 否 | 是否已取消活跃 run |
+| `run_id` | `string`（默认: ""） | 否 | 运行 ID |
+
+**示例：**
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "u-6",
+  "result": {
+    "cancelled": true,
+    "run_id": "20260516-100000-abc123"
+  }
+}
+```
+
 ### SessionGetHistoryCommand
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -284,6 +324,22 @@
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `messages` | `array` | 是 | 消息列表 |
+
+### SessionTimelineCommand
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `type` | `session.timeline` | 否 | 类型 |
+| `session_id` | `string` | 是 | 会话 ID |
+
+### SessionTimelineResult
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `session_id` | `string` | 是 | 会话 ID |
+| `run_ids` | `array`（默认: []） | 否 | 运行 ID 列表 |
+| `events` | `array`（默认: []） | 否 | 事件列表 |
+| `active_run_id` | `string`（默认: ""） | 否 | 运行中的 run ID（空闲为空） |
 
 ### SessionCloseCommand
 
@@ -321,7 +377,8 @@
 | `created_at` | `string` | 是 | 创建时间 |
 | `updated_at` | `string` | 是 | 更新时间 |
 | `run_count` | `integer` | 是 | 运行次数 |
-| `run_ids` | `array`（默认: []） | 否 | Run Ids |
+| `run_ids` | `array`（默认: []） | 否 | 运行 ID 列表 |
+| `active_run_id` | `string`（默认: ""） | 否 | 运行中的 run ID（空闲为空） |
 
 ### SkillListCommand
 
@@ -341,6 +398,46 @@
 |---|---|---|---|
 | `name` | `string` | 是 | 名称 |
 | `description` | `string`（默认: ""） | 否 | 描述 |
+
+### PermissionRespondCommand
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `type` | `permission.respond` | 否 | 类型 |
+| `tool_use_id` | `string` | 是 | 工具调用 ID |
+| `decision` | `string`（枚举: allow_once / session_allow / always_allow_global / deny_once / session_deny / always_deny_global） | 是 | 决策结果 |
+
+**示例：**
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "u-7",
+  "method": "permission.respond",
+  "params": {
+    "tool_use_id": "toolu_01",
+    "decision": "allow_once"
+  }
+}
+```
+
+### PermissionRespondResult
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `ok` | `boolean`（默认: true） | 否 | Ok |
+
+**示例：**
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "u-7",
+  "result": {
+    "ok": true
+  }
+}
+```
 
 ### PermissionPreviewCommand
 
@@ -379,7 +476,7 @@
 | `tool_use_id` | `string`（默认: ""） | 否 | 工具调用 ID |
 | `decision` | `string`（默认: ""） | 否 | 决策结果 |
 | `tier` | `string`（默认: ""） | 否 | 命中决策层级 |
-| `forced` | `boolean`（默认: false） | 否 | Forced |
+| `forced` | `boolean`（默认: false） | 否 | 是否命中强制审批屏障 |
 | `matched_rule` | `string`（默认: ""） | 否 | 命中规则 |
 | `reason` | `string`（默认: ""） | 否 | 原因说明 |
 | `preview_text` | `string`（默认: ""） | 否 | 预览文本 |
@@ -453,6 +550,7 @@
 | `run_id` | `string` | 是 | 运行 ID |
 | `goal` | `string` | 是 | 目标 |
 | `ts` | `string` | 是 | 时间戳 |
+| `session_id` | `string`（默认: ""） | 否 | 会话 ID |
 
 **示例：**
 
@@ -461,6 +559,7 @@
   "type": "run.started",
   "run_id": "20260516-100000-abc123",
   "goal": "总结 README.md",
+  "session_id": "sess-abc123def456",
   "ts": "2026-05-16T10:00:00.001Z"
 }
 ```
@@ -796,6 +895,96 @@
 ```json
 {
   "type": "session.closed",
+  "session_id": "sess-abc123def456",
+  "ts": "2026-05-16T10:00:00.001Z"
+}
+```
+
+## 权限事件（Permission Events）
+
+### PermissionRequestedEvent
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `type` | `permission.requested` | 否 | 类型 |
+| `run_id` | `string` | 是 | 运行 ID |
+| `tool_use_id` | `string` | 是 | 工具调用 ID |
+| `tool_name` | `string` | 是 | 工具名称 |
+| `params` | `object` | 是 | 参数 |
+| `param_preview` | `string` | 是 | 参数预览 |
+| `session_id` | `string` | 是 | 会话 ID |
+| `ts` | `string` | 是 | 时间戳 |
+| `tier` | `string`（默认: ""） | 否 | 命中决策层级 |
+| `forced` | `boolean`（默认: false） | 否 | 是否命中强制审批屏障 |
+| `decision_reason` | `string`（默认: ""） | 否 | 审批原因 |
+| `expires_at` | `string`（默认: ""） | 否 | 审批截止时间（UTC ISO 8601；空表示不超时） |
+| `timeout_s` | `number`（默认: 0.0） | 否 | 审批超时秒数（0 表示不超时） |
+
+**示例：**
+
+```json
+{
+  "type": "permission.requested",
+  "run_id": "20260516-100000-abc123",
+  "tool_use_id": "toolu_01",
+  "tool_name": "bash",
+  "params": {
+    "command": "echo hi"
+  },
+  "param_preview": "command='echo hi'",
+  "session_id": "sess-abc123def456",
+  "ts": "2026-05-16T10:00:00.001Z",
+  "tier": "tier4_default",
+  "forced": false,
+  "decision_reason": "工具未登记策略，按默认 ask 处理",
+  "expires_at": "2026-05-16T10:01:00.001+00:00",
+  "timeout_s": 60.0
+}
+```
+
+### PermissionGrantedEvent
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `type` | `permission.granted` | 否 | 类型 |
+| `run_id` | `string` | 是 | 运行 ID |
+| `tool_use_id` | `string` | 是 | 工具调用 ID |
+| `decision` | `string` | 是 | 决策结果 |
+| `ts` | `string` | 是 | 时间戳 |
+| `session_id` | `string`（默认: ""） | 否 | 会话 ID |
+
+**示例：**
+
+```json
+{
+  "type": "permission.granted",
+  "run_id": "20260516-100000-abc123",
+  "tool_use_id": "toolu_01",
+  "decision": "allow_once",
+  "session_id": "sess-abc123def456",
+  "ts": "2026-05-16T10:00:00.001Z"
+}
+```
+
+### PermissionDeniedEvent
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `type` | `permission.denied` | 否 | 类型 |
+| `run_id` | `string` | 是 | 运行 ID |
+| `tool_use_id` | `string` | 是 | 工具调用 ID |
+| `decision` | `string` | 是 | 决策结果 |
+| `ts` | `string` | 是 | 时间戳 |
+| `session_id` | `string`（默认: ""） | 否 | 会话 ID |
+
+**示例：**
+
+```json
+{
+  "type": "permission.denied",
+  "run_id": "20260516-100000-abc123",
+  "tool_use_id": "toolu_01",
+  "decision": "timeout",
   "session_id": "sess-abc123def456",
   "ts": "2026-05-16T10:00:00.001Z"
 }

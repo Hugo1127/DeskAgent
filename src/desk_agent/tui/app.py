@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
 import time
+from datetime import UTC, datetime
 from typing import Any
 
 from rich.markdown import Markdown
@@ -13,6 +15,7 @@ from textual.binding import Binding
 from textual.containers import Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.message import Message
+from textual.timer import Timer
 from textual.widget import Widget
 from textual.widgets import Label, Static, TextArea
 
@@ -30,6 +33,47 @@ def _preview(s: str, n: int) -> str:
 
 def _params_str(params: dict[str, Any]) -> str:
     return json.dumps(params, ensure_ascii=False, indent=2)
+
+
+_COUNTDOWN_WARN_S = 10.0
+_COUNTDOWN_INTERVAL_S = 1.0
+# session.cancel 返回 cancelled=false 但 run 仍在进行时（极快取消 / run 尚未注册）重试
+_CANCEL_RETRY_ATTEMPTS = 2
+_CANCEL_RETRY_DELAY_S = 0.15
+
+
+# 将服务端下发的 UTC ISO 8601 截止时间解析为 Unix 时间戳；空值 / 非法值返回 None
+def _parse_expires_at(value: str) -> float | None:
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.timestamp()
+
+
+# 优先使用服务端绝对截止时间；缺失时用 timeout_s 从收到时刻兜底（0 表示不超时）
+def _resolve_deadline(expires_at: str, timeout_s: float) -> float | None:
+    deadline = _parse_expires_at(expires_at)
+    if deadline is None and timeout_s > 0 and math.isfinite(timeout_s):
+        deadline = time.time() + timeout_s
+    return deadline
+
+
+# 生成审批倒计时文本（Rich markup）；无截止时间返回空串，<=10s 用警告色
+def _countdown_markup(deadline: float | None, now: float | None = None) -> str:
+    if deadline is None:
+        return ""
+    remaining = deadline - (time.time() if now is None else now)
+    if remaining <= 0:
+        return "[bold yellow]⏱ 审批已超时，等待服务端判定…[/bold yellow]"
+    seconds = math.ceil(remaining)
+    if seconds <= _COUNTDOWN_WARN_S:
+        return f"[bold yellow]⏱ 审批超时倒计时 {seconds}s[/bold yellow]"
+    return f"[dim]⏱ 审批超时倒计时 {seconds}s[/dim]"
 
 
 # 从工具参数中提取最适合摘要展示的关键字段
@@ -94,6 +138,7 @@ class ToolCallBlock(Widget):
         self._output = ""
         self._elapsed_ms = 0
         self._is_error = False
+        self._cancelled = False
         self._finished = False
 
     def compose(self) -> ComposeResult:
@@ -110,17 +155,28 @@ class ToolCallBlock(Widget):
         if params_pre:
             line += f"  [dim]{params_pre}[/dim]"
         if self._finished:
-            color = "red" if self._is_error else "green"
-            status = "failed" if self._is_error else "done"
+            if self._cancelled:
+                color, status = "yellow", "cancelled"
+            else:
+                color = "red" if self._is_error else "green"
+                status = "failed" if self._is_error else "done"
             hint = "  [dim](click to expand)[/dim]" if self._output else ""
             line += f"  [{color}]{status}[/{color}]  [dim]{self._elapsed_ms}ms[/dim]{hint}"
         return line
 
     # 工具调用完成时更新结果并刷新摘要（widget 未挂载时跳过 DOM 更新）
-    def set_result(self, output: str, elapsed_ms: int, *, is_error: bool = False) -> None:
+    def set_result(
+        self,
+        output: str,
+        elapsed_ms: int,
+        *,
+        is_error: bool = False,
+        cancelled: bool = False,
+    ) -> None:
         self._output = output
         self._elapsed_ms = elapsed_ms
         self._is_error = is_error
+        self._cancelled = cancelled
         self._finished = True
         if self.children:
             self.query_one(".summary", Static).update(self._summary())
@@ -212,6 +268,9 @@ class PermissionSelect(Vertical):
     PermissionSelect .perm-hint {
         color: $text-muted;
     }
+    PermissionSelect .perm-countdown {
+        padding: 0 1;
+    }
     """
 
     _CHOICES: tuple[tuple[str, str, str], ...] = (
@@ -261,6 +320,8 @@ class PermissionSelect(Vertical):
         tier: str = "",
         decision_reason: str = "",
         forced: bool = False,
+        expires_at: str = "",
+        timeout_s: float = 0.0,
     ) -> None:
         super().__init__()
         self._tool_use_id = tool_use_id
@@ -270,6 +331,9 @@ class PermissionSelect(Vertical):
         self._choices = self._FORCED_CHOICES if self._forced else self._CHOICES
         self._cursor = 0
         self._decided = False
+        # 审批截止时间：优先 expires_at；旧后端缺该字段时用 timeout_s 从收到时刻兜底
+        self._deadline = _resolve_deadline(expires_at, timeout_s)
+        self._timer: Timer | None = None
 
     # 组装标题（可选）、可点击的选项行与底部快捷键提示
     def compose(self) -> ComposeResult:
@@ -278,6 +342,9 @@ class PermissionSelect(Vertical):
                 "⚠ 安全屏障：本次仅支持单次允许 / 拒绝，不会写入缓存",
                 classes="perm-header",
             )
+        # 仅在服务端配置了审批超时（或旧后端可回退到默认 timeout_s）时展示倒计时
+        if self._deadline is not None:
+            yield Static(self._countdown_text(), classes="perm-countdown")
         for decision, label, key_hint in self._choices:
             yield PermissionChoice(decision, label, key_hint)
         yield Static(self._hint_text(), classes="perm-hint")
@@ -285,6 +352,7 @@ class PermissionSelect(Vertical):
     def on_mount(self) -> None:
         self._sync_highlight()
         self.focus()
+        self._start_countdown()
         log.debug(
             "PermissionSelect.on_mount  can_focus=%s  focused_after=%r  forced=%s",
             self.can_focus,
@@ -292,6 +360,40 @@ class PermissionSelect(Vertical):
             self._forced,
         )
         self.app.call_after_refresh(self._log_deferred_focus)
+
+    def on_unmount(self) -> None:
+        self._stop_countdown()
+
+    # 生成倒计时文本（Rich markup）；无超时配置时返回空串
+    def _countdown_text(self, now: float | None = None) -> str:
+        return _countdown_markup(self._deadline, now)
+
+    # 启动每秒刷新的倒计时；无截止时间或已决定时不启动
+    def _start_countdown(self) -> None:
+        if self._deadline is None or self._decided:
+            return
+        self._refresh_countdown()
+        if time.time() < self._deadline:
+            self._timer = self.set_interval(_COUNTDOWN_INTERVAL_S, self._refresh_countdown)
+
+    # 刷新倒计时显示；到期后改为等待服务端判定并停止 timer
+    def _refresh_countdown(self) -> None:
+        if self._deadline is None:
+            return
+        try:
+            countdown = self.query_one(".perm-countdown", Static)
+        except NoMatches:
+            return
+        countdown.update(self._countdown_text())
+        if time.time() >= self._deadline:
+            self._stop_countdown()
+
+    # 停止倒计时 timer（卸载、移除或已作出决策时调用）
+    def _stop_countdown(self) -> None:
+        timer = self._timer
+        self._timer = None
+        if timer is not None:
+            timer.stop()
 
     # 底部快捷键提示；安全屏障下明确告知不能记住
     def _hint_text(self) -> str:
@@ -378,6 +480,7 @@ class PermissionSelect(Vertical):
         if self._decided:
             return
         self._decided = True
+        self._stop_countdown()
         log.debug("PermissionSelect._pick  decision=%s", decision)
         self.post_message(self.Decided(self, self._tool_use_id, decision))
 
@@ -398,6 +501,8 @@ class PermissionBlock(Static):
         "session_deny":        "denied for session",
         "always_deny_global":  "denied globally",
         "timeout":             "⏱ timed out",
+        "cancelled":           "⏹ cancelled",
+        "disconnected":        "⚠ disconnected",
     }
     LABEL_MAP = _LABEL_MAP
 
@@ -416,6 +521,8 @@ class PermissionBlock(Static):
         param_preview: str,
         params: dict[str, Any] | None = None,
         decision_reason: str = "",
+        expires_at: str = "",
+        timeout_s: float = 0.0,
     ) -> None:
         self._tool_use_id = tool_use_id
         self._tool_name = tool_name
@@ -423,6 +530,8 @@ class PermissionBlock(Static):
         self._params = params or {}
         self._decision_reason = decision_reason
         self._resolved = False
+        self._deadline = _resolve_deadline(expires_at, timeout_s)
+        self._timer: Timer | None = None
         super().__init__(self._pending_text(), classes="log-line")
 
     def _pending_text(self) -> str:
@@ -431,18 +540,49 @@ class PermissionBlock(Static):
             f"\n  [dim]{self._decision_reason}[/dim]"
             if self._decision_reason else ""
         )
+        countdown = _countdown_markup(self._deadline)
+        countdown_line = f"\n  {countdown}" if countdown else ""
         return (
             f"[bold red]? permission[/bold red]  [bold]{self._tool_name}[/bold]"
-            f"{preview}{reason}"
+            f"{preview}{reason}{countdown_line}"
         )
+
+    def on_mount(self) -> None:
+        if self._resolved or self._deadline is None:
+            return
+        self.update(self._pending_text())
+        if time.time() < self._deadline:
+            self._timer = self.set_interval(_COUNTDOWN_INTERVAL_S, self._refresh_countdown)
+
+    def on_unmount(self) -> None:
+        self._stop_countdown()
+
+    # 刷新待审批块内的倒计时；到期后停止 timer（文案保留等待服务端判定）
+    def _refresh_countdown(self) -> None:
+        if self._resolved or self._deadline is None:
+            return
+        self.update(self._pending_text())
+        if time.time() >= self._deadline:
+            self._stop_countdown()
+
+    # 停止倒计时 timer（已决策 / 卸载时调用）
+    def _stop_countdown(self) -> None:
+        timer = self._timer
+        self._timer = None
+        if timer is not None:
+            timer.stop()
 
     # 将块收缩为单行摘要并发布 Resolved 消息
     def _resolve(self, decision: str) -> None:
         if self._resolved:
             return
         self._resolved = True
+        self._stop_countdown()
         allowed = decision in ("allow_once", "session_allow", "always_allow_global")
-        icon = "[bold green]✓[/bold green]" if allowed else "[bold red]✗[/bold red]"
+        if decision == "cancelled":
+            icon = "[bold yellow]⏹[/bold yellow]"
+        else:
+            icon = "[bold green]✓[/bold green]" if allowed else "[bold red]✗[/bold red]"
         label = self._LABEL_MAP.get(decision, decision)
         preview = f"  [dim]{self._param_preview}[/dim]" if self._param_preview else ""
         self.update(
@@ -624,6 +764,8 @@ class DeskTuiApp(App[None]):
     TITLE = "DeskAgent"
     BINDINGS = [
         Binding("ctrl+q", "quit", "quit"),
+        # 高优先级：焦点在 ChatTextArea / PermissionSelect 时也先由 App 拦截 Ctrl+C
+        Binding("ctrl+c", "cancel_or_quit", "cancel / quit", priority=True),
     ]
     CSS = """
     Screen { background: $background; }
@@ -644,6 +786,7 @@ class DeskTuiApp(App[None]):
     Static.step-divider { color: $text-muted; padding: 0 2; }
     Static.run-ok { color: green; padding: 0 2 1 2; }
     Static.run-err { color: red; padding: 0 2 1 2; }
+    Static.run-stopped { color: yellow; padding: 0 2 1 2; }
     Static.usage { padding: 0 2; }
     Static.log-line { padding: 0 2; }
     """
@@ -657,7 +800,7 @@ class DeskTuiApp(App[None]):
         "[bold cyan]|___/ \\____/\\____/\\_| \\_/\\_| |_/\\____/\\____/\\_| \\_/ \\_/  [/bold cyan]\n"  # noqa: E501
         "[bold cyan]                                                         [/bold cyan]\n"
         "[bold cyan]                                                         [/bold cyan]\n"
-        "[dim]  DeskAgent 个人桌面管家  ·  输入消息开始对话  ·  键入 / 触发 skill  ·  Ctrl+C 退出[/dim]"  # noqa: E501
+        "[dim]  DeskAgent 个人桌面管家  ·  输入消息开始对话  ·  键入 / 触发 skill  ·  Ctrl+C 取消当前请求 / 空闲退出[/dim]"  # noqa: E501
     )
 
     # 初始化连接参数和 TUI 内部状态
@@ -675,6 +818,8 @@ class DeskTuiApp(App[None]):
         self._permission_selects: dict[str, PermissionSelect] = {}
         self._session_id: str | None = None
         self._busy = False
+        self._cancelling = False
+        self._current_run_id: str | None = None
         self._last_context_pct: float = 0.0
         self._slash_items: list[tuple[str, str]] = []
         self._subagent_run_ids: dict[str, str] = {}  # child run_id -> description
@@ -778,6 +923,100 @@ class DeskTuiApp(App[None]):
                 self._append(Static("[yellow]warning: failed to close session[/yellow]"))
         self.exit()
 
+    # Ctrl+C：运行中（含审批弹窗等待）取消当前 run 而非退出；空闲时沿用退出语义
+    async def action_cancel_or_quit(self) -> None:
+        if self._busy:
+            self._request_cancel()
+            return
+        await self.action_quit()
+
+    # 发起取消：同步置位 _cancelling 防重复；IPC 放到 worker，避免阻塞按键处理
+    def _request_cancel(self) -> None:
+        if self._cancelling:
+            return
+        client = self._client
+        session_id = self._session_id
+        if client is None or session_id is None:
+            self._append(Static(
+                "[yellow]cannot cancel: not connected[/yellow]", classes="log-line"
+            ))
+            return
+        self._cancelling = True
+        self._update_header("cancelling")
+        self._append(Static("[dim]⏹ stopping current run…[/dim]", classes="log-line"))
+        self.run_worker(self._do_cancel(client, session_id), name="cancel", exclusive=False)
+
+    # 发送 session.cancel；成功则等待 run.finished(cancelled) / waiting 收尾
+    async def _do_cancel(self, client: SocketClient, session_id: str) -> None:
+        # 极快取消时 run 可能尚未注册：cancelled=false 不立即判定失败，
+        # 保持取消态短暂重试，直到 cancelled=true 或 waiting / closed 事件收尾
+        for attempt in range(_CANCEL_RETRY_ATTEMPTS + 1):
+            try:
+                result = await client.send_command(
+                    "session.cancel", {"session_id": session_id}
+                )
+            except (IpcError, RuntimeError, OSError) as e:
+                log.warning("session.cancel failed session_id=%s: %s", session_id, e)
+                self._cancelling = False
+                if not self._busy:
+                    # 取消失败前 run 已由 waiting / closed 正常收尾，无需再报错或改动输入状态
+                    return
+                self._append(Static(
+                    f"[red]cancel failed: {e}[/red]"
+                    "  [dim]press Ctrl+C to retry[/dim]",
+                    classes="log-line",
+                ))
+                if self._pending_permission_blocks or self._permission_selects:
+                    # 运行可能仍在等待审批：保留待审批控件与禁用输入，允许继续审批 / 重试取消
+                    self._update_header("running")
+                    return
+                self._set_idle()
+                return
+            cancelled = (
+                bool(result.get("cancelled")) if isinstance(result, dict) else False
+            )
+            if cancelled:
+                run_id = str(result.get("run_id") or "")
+                if (
+                    run_id
+                    and self._current_run_id is None
+                    and (self._busy or self._cancelling)
+                ):
+                    self._current_run_id = run_id
+                log.info(
+                    "session.cancel requested session_id=%s run_id=%s attempt=%d",
+                    session_id, run_id, attempt + 1,
+                )
+                return
+            if not self._cancelling or not self._busy:
+                # 等待期间已收到 waiting / closed（或 run.finished），按正常收尾，不再重试
+                log.info("session.cancel skipped: run already settled session_id=%s", session_id)
+                return
+            if attempt < _CANCEL_RETRY_ATTEMPTS:
+                log.info(
+                    "session.cancel returned cancelled=false, retrying session_id=%s attempt=%d",
+                    session_id, attempt + 1,
+                )
+                await asyncio.sleep(_CANCEL_RETRY_DELAY_S)
+                if not self._cancelling or not self._busy:
+                    log.info(
+                        "session.cancel retry skipped: run already settled session_id=%s",
+                        session_id,
+                    )
+                    return
+        # 重试耗尽仍未取消成功：解除“取消中”以允许手动重试，运行状态继续由事件收尾
+        self._cancelling = False
+        log.info("session.cancel: no active run after retries session_id=%s", session_id)
+        self._append(Static(
+            "[yellow]cancel: no active run available[/yellow]"
+            "  [dim]press Ctrl+C to retry[/dim]",
+            classes="log-line",
+        ))
+        if self._busy:
+            self._update_header("running")
+        else:
+            self._set_idle()
+
     # 将输入框提交内容发送给当前 chat session；用 worker 发送，避免 await 阻塞 App 消息泵
     async def on_chat_text_area_submitted(self, event: ChatTextArea.Submitted) -> None:
         content = event.value.strip()
@@ -793,6 +1032,8 @@ class DeskTuiApp(App[None]):
             self._append(Static("[yellow]agent busy or disconnected[/yellow]", classes="log-line"))
             return
         self._busy = True
+        self._cancelling = False
+        self._current_run_id = None
         prompt = event.text_area
         prompt.text = ""
         prompt.disabled = True
@@ -833,7 +1074,18 @@ class DeskTuiApp(App[None]):
                 {"session_id": self._session_id, "content": content},
             )
         except (IpcError, RuntimeError, OSError) as e:
-            self._busy = False
+            if self._cancelling:
+                # 取消中的 send 结束失败：不再误报普通发送失败，交由收尾逻辑恢复空闲
+                log.info("send_message ended during cancel: %s", e)
+                self._append(Static(
+                    "[dim]send request ended after cancel[/dim]", classes="log-line"
+                ))
+                # send 提前结束说明本次 run 已终止：挂起的审批 / 工具块不能再等 denied 事件
+                self._finish_pending_tool_blocks(cancelled=True)
+                self._clear_pending_permissions("cancelled")
+                self._set_idle()
+                return
+            self._reset_run_state()
             prompt = self._prompt()
             if prompt is not None:
                 prompt.disabled = False
@@ -855,8 +1107,10 @@ class DeskTuiApp(App[None]):
             select = self._permission_selects.get(tool_use_id)
             if select is not None:
                 del self._permission_selects[tool_use_id]
+                select._stop_countdown()
                 select.remove()
             else:
+                msg.widget._stop_countdown()
                 msg.widget.remove()
             perm_block = self._pending_permission_blocks.pop(tool_use_id, None)
             if perm_block is not None:
@@ -895,6 +1149,79 @@ class DeskTuiApp(App[None]):
             prompt.read_only = False
             prompt.border_title = "type a message — enter to send, ⌘/⇧/⌥+enter for newline"
             prompt.focus()
+
+    # 清空当前 run 的忙碌 / 取消中状态（不直接操作输入框）
+    def _reset_run_state(self) -> None:
+        self._busy = False
+        self._cancelling = False
+        self._current_run_id = None
+
+    # 回到空闲：清空运行状态并恢复输入框可用与焦点
+    def _set_idle(self) -> None:
+        self._reset_run_state()
+        prompt = self._prompt()
+        if prompt is not None:
+            prompt.disabled = False
+            prompt.read_only = False
+            prompt.border_title = "type a message — enter to send, ⌘/⇧/⌥+enter for newline"
+            prompt.focus()
+        self._update_header("ready")
+
+    # 回收全部待审批控件与块：取消 / 关闭 / 断连后服务端不会再接受这些审批
+    # （取消时也不会再补发 permission.denied），必须主动移除弹窗、停 timer 并收尾日志块
+    def _clear_pending_permissions(self, decision: str = "cancelled") -> None:
+        if not self._pending_permission_blocks and not self._permission_selects:
+            return
+        # 先停 timer 并移除控件，避免移除完成前继续每秒刷新
+        for tool_use_id, select in list(self._permission_selects.items()):
+            self._permission_selects.pop(tool_use_id, None)
+            select._stop_countdown()
+            try:
+                select.remove()
+            except Exception:
+                log.debug("remove permission select failed tool_use_id=%s", tool_use_id)
+        for tool_use_id, block in list(self._pending_permission_blocks.items()):
+            self._pending_permission_blocks.pop(tool_use_id, None)
+            block._resolve(decision)
+
+    # 收尾仍挂起的工具块（正常情况下取消会先收到 tool.call_failed error_class=cancelled）
+    def _finish_pending_tool_blocks(self, *, cancelled: bool = True) -> None:
+        if not self._pending_tool_blocks:
+            return
+        for tool_use_id, block in list(self._pending_tool_blocks.items()):
+            self._pending_tool_blocks.pop(tool_use_id, None)
+            block.set_result(
+                "cancelled by user" if cancelled else "ended without result",
+                0,
+                is_error=True,
+                cancelled=cancelled,
+            )
+
+    # 会话级事件是否属于当前 TUI 会话；旧事件 / 重放事件缺少或不同于当前 session_id 时放行
+    def _event_is_for_session(self, event: dict[str, Any]) -> bool:
+        sid = str(event.get("session_id") or "")
+        if not sid or not self._session_id or sid == self._session_id:
+            return True
+        return self._replay_run_id is not None and not self._busy
+
+    # 判断 run 级事件是否属于当前 TUI 正在等待的 run（缺少 run_id 时按当前状态兜底）
+    def _is_current_run(self, run_id: str) -> bool:
+        if not run_id or self._current_run_id is None:
+            return True
+        return run_id == self._current_run_id
+
+    # 解析审批超时字段（与 Web 端一致）：事件自带 expires_at / timeout_s 时以事件为准；
+    # 旧后端事件两个字段都没有时才回退到配置默认值（显式 timeout_s=0 / expires_at 空 = 不超时）
+    def _permission_timeout_s(self, event: dict[str, Any]) -> float:
+        if "expires_at" not in event and "timeout_s" not in event:
+            return max(0.0, float(self._config.permission.timeout_s))
+        raw = event.get("timeout_s")
+        if raw is None:
+            return 0.0
+        try:
+            return max(0.0, float(raw))
+        except (TypeError, ValueError):
+            return 0.0
 
     # 处理内联审批控件的 dry-run 预览请求：IPC 请求并把结果追加到日志流
     async def on_permission_select_preview_requested(
@@ -975,6 +1302,7 @@ class DeskTuiApp(App[None]):
         color = {
             "ready": "green",
             "running": "yellow",
+            "cancelling": "yellow",
             "disconnected": "red",
             "connecting": "dim",
         }.get(state, "dim")
@@ -1050,6 +1378,10 @@ class DeskTuiApp(App[None]):
             finally:
                 self._client = None
                 self._session_id = None
+                # 断线后挂起的审批 / 工具调用无法再收到后续事件：统一收尾并停掉倒计时 timer
+                self._finish_pending_tool_blocks(cancelled=True)
+                self._clear_pending_permissions("disconnected")
+                self._reset_run_state()
                 prompt = self._prompt()
                 if prompt is not None:
                     prompt.disabled = True
@@ -1084,17 +1416,21 @@ class DeskTuiApp(App[None]):
         self._break_llm()
 
         if t == "session.waiting_for_input":
-            self._busy = False
-            prompt = self._prompt()
-            if prompt is not None:
-                prompt.disabled = False
-                prompt.read_only = False
-                prompt.border_title = "type a message — enter to send, ⌘/⇧/⌥+enter for newline"
-                prompt.focus()
-            self._update_header("ready")
+            if not self._event_is_for_session(event):
+                return
+            if self._cancelling:
+                # 兜底：若 run.finished(cancelled) 未到达 / 未收尾，waiting 时统一清理挂起项
+                self._finish_pending_tool_blocks(cancelled=True)
+                self._clear_pending_permissions("cancelled")
+            self._set_idle()
 
         elif t == "session.closed":
-            self._busy = False
+            if not self._event_is_for_session(event):
+                return
+            # 会话已关闭：挂起的审批控件 / 工具块都不再可能完成，必须收尾并停 timer
+            self._finish_pending_tool_blocks(cancelled=True)
+            self._clear_pending_permissions("cancelled")
+            self._reset_run_state()
             prompt = self._prompt()
             if prompt is not None:
                 prompt.disabled = True
@@ -1109,6 +1445,10 @@ class DeskTuiApp(App[None]):
                 f"[dim]run[/dim]  [cyan]{run_id}[/cyan]  [dim]{_preview(goal, 96)}[/dim]",
                 classes="run-header",
             ))
+            # 仅跟踪当前会话的 run（session_id 为后端新字段，旧事件为空时按当前状态放行）
+            sid = str(event.get("session_id") or "")
+            if self._busy and (not sid or not self._session_id or sid == self._session_id):
+                self._current_run_id = run_id or None
 
         elif t == "skill.invoked":
             skill_name = event.get("skill_name", "")
@@ -1184,11 +1524,18 @@ class DeskTuiApp(App[None]):
             tool_use_id = str(event.get("tool_use_id", ""))
             elapsed_ms = int(event.get("elapsed_ms") or 0)
             error_msg = str(event.get("error_message") or "")
+            error_class = str(event.get("error_class") or "")
             if tool_use_id in self._pending_tool_blocks:
                 tc_done = self._pending_tool_blocks.pop(tool_use_id)
-                tc_done.set_result(error_msg, elapsed_ms, is_error=True)
+                tc_done.set_result(
+                    error_msg,
+                    elapsed_ms,
+                    is_error=True,
+                    cancelled=error_class == "cancelled",
+                )
 
         elif t == "run.finished":
+            run_id = str(event.get("run_id") or "")
             status = event.get("status", "")
             steps = event.get("steps", 0)
             reason = event.get("reason") or ""
@@ -1196,6 +1543,19 @@ class DeskTuiApp(App[None]):
                 self._append(Static(
                     f"[bold green]✓ completed[/bold green]  [dim]{steps} steps[/dim]",
                     classes="run-ok",
+                ))
+            elif reason == "cancelled":
+                # 只有本次 TUI 等待的 run（或已发出取消请求）才收尾本地状态；
+                # 取消是会话级的：主 run 被取消后，子 Agent 的待审批也不会再被服务端接受
+                ours = self._cancelling or (self._busy and self._is_current_run(run_id))
+                if ours:
+                    self._finish_pending_tool_blocks(cancelled=True)
+                    self._clear_pending_permissions("cancelled")
+                    self._set_idle()
+                self._append(Static(
+                    f"[bold yellow]⏹ stopped[/bold yellow]  [dim]cancelled by user[/dim]"
+                    f"  [dim]{steps} steps[/dim]",
+                    classes="run-stopped",
                 ))
             else:
                 detail = f"  [dim]{reason}[/dim]" if reason else ""
@@ -1242,12 +1602,16 @@ class DeskTuiApp(App[None]):
                 "permission.requested tool=%s id=%s  app.focused=%s",
                 tool_name, tool_use_id, _focused_repr,
             )
+            expires_at = str(event.get("expires_at") or "")
+            timeout_s = self._permission_timeout_s(event)
             perm_block = PermissionBlock(
                 tool_use_id,
                 tool_name,
                 param_preview,
                 params=event.get("params") or {},
                 decision_reason=str(event.get("decision_reason") or ""),
+                expires_at=expires_at,
+                timeout_s=timeout_s,
             )
             self._pending_permission_blocks[tool_use_id] = perm_block
             prompt = self._prompt()
@@ -1264,6 +1628,8 @@ class DeskTuiApp(App[None]):
                     "tier1_deny_pattern",
                     "tier2_outside_cwd",
                 ),
+                expires_at=expires_at,
+                timeout_s=timeout_s,
             )
             self._permission_selects[tool_use_id] = select
             self._mount_permission_select(select)
@@ -1284,6 +1650,7 @@ class DeskTuiApp(App[None]):
                 pending_select = self._permission_selects.get(tool_use_id)
                 if pending_select is not None:
                     del self._permission_selects[tool_use_id]
+                    pending_select._stop_countdown()
                     pending_select.remove()
                 self._focus_next_permission()
 

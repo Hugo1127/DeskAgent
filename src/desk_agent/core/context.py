@@ -78,6 +78,34 @@ class ExecutionContext:
         else:
             self.messages.append({"role": "user", "content": [block]})
 
+    # 用户提前结束 run 时，为最后一个 assistant 消息中尚未拿到结果的 tool_use
+    # 补上错误 tool_result，保持 Anthropic 消息配对合法，下一轮仍可继续对话。
+    # 返回补写的 tool_result 数量（0 表示当前消息序列已经平衡）。
+    def close_pending_tool_uses(
+        self, message: str = "Tool execution cancelled by user."
+    ) -> int:
+        resolved: set[str] = set()
+        for msg in reversed(self.messages):
+            content = msg.get("content")
+            if msg.get("role") == "user" and isinstance(content, list):
+                for block in content:
+                    if block.get("type") == "tool_result":
+                        resolved.add(str(block.get("tool_use_id", "")))
+                continue
+            if msg.get("role") != "assistant":
+                continue
+            pending: list[str] = []
+            if isinstance(content, list):
+                for block in content:
+                    if block.get("type") == "tool_use":
+                        tool_use_id = str(block.get("id", ""))
+                        if tool_use_id not in resolved:
+                            pending.append(tool_use_id)
+            for tool_use_id in pending:
+                self.add_tool_result(tool_use_id, message, is_error=True)
+            return len(pending)
+        return 0
+
     # 返回 True 表示 loop 应停止（状态不再是 running）
     def is_done(self) -> bool:
         return self.status != "running"

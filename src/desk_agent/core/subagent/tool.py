@@ -170,7 +170,7 @@ class SpawnAgentTool(BaseTool):
                 )
             )
 
-        async with EventWriter(child_run_path / "events.jsonl") as writer:
+        async with EventWriter(child_run_path / "events.jsonl", run_id=child_run_id) as writer:
             writer.subscribe(child_bus)
             await child_loop.run(child_context)
 
@@ -205,7 +205,7 @@ class SpawnAgentTool(BaseTool):
         run_path: Path,
         run_id: str,
     ) -> None:
-        async with EventWriter(run_path / "events.jsonl") as writer:
+        async with EventWriter(run_path / "events.jsonl", run_id=run_id) as writer:
             writer.subscribe(bus)
             await loop.run(context)
         await self._parent_bus.publish(

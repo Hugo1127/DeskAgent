@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from desk_agent.core.bus.envelope import HandlerError
@@ -30,6 +33,16 @@ SESSION_NOT_FOUND = -32010
 SESSION_CLOSED = -32011
 SESSION_BUSY = -32012
 
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class _ActiveRun:
+    """一个 session 当前正在执行的 run；task 为阻塞中的 session.send_message 协程。"""
+
+    run_id: str
+    task: asyncio.Task[Any]
+
 
 class SessionManager:
     # 初始化会话管理器，接入文件存储、runner 工厂、事件总线和可选的 LLM provider（用于手动压缩）
@@ -47,6 +60,7 @@ class SessionManager:
         self._provider = provider
         self._sessions: dict[str, Session] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._active_runs: dict[str, _ActiveRun] = {}
         self._skill_loader = skill_loader or SkillLoader()
 
     # 创建新 session 并写入 meta.json
@@ -121,15 +135,29 @@ class SessionManager:
                     )
 
             runner = self._runner_factory()
-            await runner.run_and_capture(
-                goal,
-                run_id=run_id,
-                session=session,
-                store=self._store,
-                system_prompt_extra=system_prompt_extra,
-                preloaded_skill=preloaded_skill,
-                tool_whitelist=tool_whitelist,
-            )
+            # 记录阻塞中的 send_message 任务：session.cancel 只取消该 run 任务，
+            # 不取消 socket 命令处理协程，因此 send_message 仍能正常返回 run_id。
+            current_task = asyncio.current_task()
+            if current_task is not None:
+                self._active_runs[sid] = _ActiveRun(run_id=run_id, task=current_task)
+            try:
+                await runner.run_and_capture(
+                    goal,
+                    run_id=run_id,
+                    session=session,
+                    store=self._store,
+                    system_prompt_extra=system_prompt_extra,
+                    preloaded_skill=preloaded_skill,
+                    tool_whitelist=tool_whitelist,
+                )
+            except asyncio.CancelledError:
+                # run 被 session.cancel 提前结束：AgentRunner 已发布 run.finished 并落盘消息。
+                # 这里吞掉取消以让阻塞中的 session.send_message 返回，再走正常的收尾状态迁移。
+                logger.info("session run cancelled session_id=%s run_id=%s", sid, run_id)
+            finally:
+                active = self._active_runs.get(sid)
+                if active is not None and active.run_id == run_id:
+                    self._active_runs.pop(sid, None)
 
             session.updated_at = _now()
             if session.mode == "one_shot":
@@ -146,6 +174,25 @@ class SessionManager:
                 )
             self._store.write_meta(session)
             return run_id
+
+    # 取消指定 session 当前活跃的 run；返回 (是否发出取消, run_id)。
+    # 只取消一次：从映射移除后再 cancel，重复请求返回 False，避免打断收尾流程。
+    def cancel(self, sid: str) -> tuple[bool, str]:
+        self._get_session(sid)
+        active = self._active_runs.get(sid)
+        if active is None or active.task.done():
+            return False, ""
+        self._active_runs.pop(sid, None)
+        active.task.cancel()
+        logger.info("session cancel requested session_id=%s run_id=%s", sid, active.run_id)
+        return True, active.run_id
+
+    # 当前仍在执行的 run_id；Web / TUI 重连后恢复停止状态用
+    def get_active_run_id(self, sid: str) -> str:
+        active = self._active_runs.get(sid)
+        if active is None or active.task.done():
+            return ""
+        return active.run_id
 
     # 关闭指定 session 并更新 meta.json
     async def close(self, sid: str) -> None:
@@ -189,6 +236,32 @@ class SessionManager:
     async def get_history(self, sid: str) -> list[dict[str, Any]]:
         self._get_session(sid)
         return self._store.read_messages(sid)
+
+    # 按 run 顺序读取 session 的事件流快照，供 Web 聊天在切回会话时恢复步骤与工具卡片。
+    # events.jsonl 在 run 执行期间逐条 flush，因此运行中的 run 也能立即读到已发生的事件。
+    def get_timeline(self, sid: str) -> tuple[list[str], list[dict[str, Any]]]:
+        session = self._get_session(sid)
+        run_ids = list(session.run_ids)
+        events: list[dict[str, Any]] = []
+        runs_dir = self._store.runs_dir(sid)
+        for run_id in run_ids:
+            path = runs_dir / run_id / "events.jsonl"
+            if not path.exists():
+                continue
+            try:
+                lines = path.read_text(encoding="utf-8").splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                if not line.strip():
+                    continue
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(event, dict):
+                    events.append(event)
+        return run_ids, events
 
     # 扫描磁盘返回所有历史会话摘要（按 updated_at 倒序），供 Web 仪表盘/侧栏展示
     def list_sessions(self) -> list[Session]:

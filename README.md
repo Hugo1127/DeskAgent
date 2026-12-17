@@ -11,7 +11,7 @@ DeskAgent 是一个**本地 AI Agent 运行时**（mini 版 Claude Code）：常
 
 | 能力 | 说明 |
 |---|---|
-| 守护进程 + 多客户端 | `desk-core` 常驻后台；CLI / TUI / Web 接入，客户端断开不影响已开始的 run，TUI / Web 会自动重连并重新订阅 |
+| 守护进程 + 多客户端 | `desk-core` 常驻后台；CLI / TUI / Web 接入，客户端断开不影响已开始的 run，多会话可并行且事件日志互不串流，TUI / Web 会自动重连并重新订阅 |
 | ReAct AgentLoop | plan → act → observe 迭代，工具结果回灌上下文，`max_steps` 兜底 |
 | 类型化事件流 + 三层 Trace | Pydantic v2 命令/事件经 EventBus 扇出，每次 run 落盘 `events.jsonl` 可回放；IPC / Event / LLM 全链路 trace 供 `desk trace` 过滤查看 |
 | 分级权限审批 + dry-run | 单次 / 会话 / 全局三级记忆；黑名单与越界路径强制单次审批；审批前可预览决策链与只读副作用 |
@@ -19,6 +19,7 @@ DeskAgent 是一个**本地 AI Agent 运行时**（mini 版 Claude Code）：常
 | Skills | 固定流程 `skill_catalog`（判断闸门）→ `use_skill`（一次只加载一个），含 7 个内置 Skill |
 | 子 Agent + MCP | `spawn_agent` 前台 / 后台编排、事件桥接；MCP 支持 stdio / TCP 外部工具 |
 | 图片多模态 | `read_image` 把图片转成视觉内容块交给模型识别，不引入 OCR 依赖 |
+| 提前结束 + 审批倒计时 | Web 发送按钮运行态转圈、点击停止；TUI `Ctrl+C` 结束当前请求；Web / TUI 审批界面显示超时倒计时 |
 | 多端 UI | Textual TUI（流式渲染、内联审批、`/` 补全、`--replay`）；Web（FastAPI 桥接 + 零构建 SPA：聊天、6 种决策审批、会话管理、运行回放、仪表盘、`/` 补全） |
 
 ## 架构
@@ -75,7 +76,7 @@ uv run desk-web --open                    # 8. Web UI（自动开浏览器 → h
 | `desk run --goal "<目标>"` | 单次运行 Agent 任务（事件流实时打印） |
 | `desk chat` | 多轮会话；审批用 `y/a/A/n/d/D`，`p` 预览 |
 | `desk trace [run_id]` | 查看 trace（`--layer ipc\|event\|llm` / `--direction` / `--raw` / `--follow`） |
-| `desk-tui [--replay <run_id>]` | Textual 终端 UI（可回放历史 run） |
+| `desk-tui [--replay <run_id>]` | Textual 终端 UI（可回放历史 run；运行中 `Ctrl+C` 结束当前请求，空闲时退出） |
 | `desk-web [--host --port --open --log-level]` | Web UI（`--open` 自动开浏览器） |
 
 ## 配置
@@ -90,7 +91,7 @@ uv run desk-web --open                    # 8. Web UI（自动开浏览器 → h
 | `DESK_WEB_TOKEN` | 空 | Web 登录令牌（配置后启用认证，远程访问必设） |
 | `DESK_MAX_STEPS` | `20` | 单次 run 最大步数 |
 | `DESK_LLM_DEFAULT_MODEL` | `claude-sonnet-4-6` | 默认 LLM 模型 |
-| `DESK_PERMISSION_TIMEOUT_S` | `60` | 审批超时秒数（`0` 不超时） |
+| `DESK_PERMISSION_TIMEOUT_S` | `60` | 审批超时秒数（`0` 不超时；Web / TUI 审批界面显示倒计时） |
 | `[mcp.servers]` | 空 | MCP 服务器：`transport = "stdio"` 配 `command`/`args`/`env`，`"tcp"` 配 `host`/`port` |
 
 完整环境变量表、`~/.desk/config.toml` 全部小节与示例，见 [docs/RUNBOOK.md](docs/RUNBOOK.md) 的「配置」一节。
@@ -106,7 +107,8 @@ uv run desk-web --open                    # 8. Web UI（自动开浏览器 → h
 | `bash` | 执行 shell（输出超 64 KB 截断，`timeout` 1–120s；访问 cwd 之外路径**强制询问**） | 询问 |
 | `task` | 子任务管理：`action=create/update/list/get` | 询问 |
 | `note_save` | 保存会话笔记 | 允许 |
-| `spawn_agent` / `agent_result` | 派生子 Agent / 取后台结果 | 询问 |
+| `spawn_agent` | 派生子 Agent（会启动新的模型执行循环） | 询问 |
+| `agent_result` | 按 `run_id` 读取本次 run 后台子 Agent 的状态 / 最终结果（只读内存查询） | 允许 |
 | MCP 工具 `{server}__{tool}` | 外部 MCP 工具（未登记策略，走兜底 ASK） | 询问 |
 
 权限评估分两步：先做**静态策略分层**（deny_patterns 黑名单 → bash 越界路径启发式 → allow_patterns →
@@ -124,7 +126,9 @@ uv run desk-web --open                    # 8. Web UI（自动开浏览器 → h
 
 CLI 输入 `y/a/A/n/d/D`；TUI 用 ↑↓ + Enter、数字 `1–6` 或鼠标点击；Web 点 6 个决策按钮。
 命中强制屏障时决策项只剩「允许一次 / 拒绝一次」（dry-run 预览仍可用）；Web 端 `Esc` = 拒绝本次，
-点遮罩不会关闭弹窗。审批 60s 超时（`DESK_PERMISSION_TIMEOUT_S`，`0` 不超时）按拒绝处理。
+点遮罩不会关闭弹窗。审批 60s 超时（`DESK_PERMISSION_TIMEOUT_S`，`0` 不超时）按拒绝处理，
+Web / TUI 弹窗会显示剩余倒计时。运行中的请求可提前结束：Web 点击发送按钮（运行态转圈）即可停止，
+TUI 按 `Ctrl+C`；正在等待的审批会随请求一起取消。
 
 审批前支持 **dry-run 预览**（CLI / TUI 按 `p`，Web 点「Dry-run preview」）：返回决策层级与原因 +
 只读副作用预览——`bash` 仅做 `bash -n` 语法检查与静态危险标注（绝不执行）、`write_file` 对已有文件给 diff、

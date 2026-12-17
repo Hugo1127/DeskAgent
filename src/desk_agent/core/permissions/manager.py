@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -20,7 +21,6 @@ from desk_agent.core.permissions.policy import (
 )
 from desk_agent.core.permissions.preview import preview_tool
 from desk_agent.core.permissions.storage import load_policy_file, save_policy_file
-from desk_agent.core.utils import now_utc as _now
 
 logger = logging.getLogger(__name__)
 
@@ -131,20 +131,34 @@ class PermissionManager:
             tool_name=tool_name,
         )
 
-        await event_emitter(
-            {
-                "type": "permission.requested",
-                "tool_use_id": tool_use_id,
-                "tool_name": tool_name,
-                "params": params,
-                "param_preview": param_preview(tool_name, params),
-                "session_id": session_id,
-                "ts": _now(),
-                "tier": trace.tier,
-                "forced": trace.forced,
-                "decision_reason": trace.reason,
-            }
+        now = datetime.datetime.now(datetime.UTC)
+        expires_at = (
+            (now + datetime.timedelta(seconds=self._timeout_s)).isoformat()
+            if self._timeout_s > 0
+            else ""
         )
+        try:
+            await event_emitter(
+                {
+                    "type": "permission.requested",
+                    "tool_use_id": tool_use_id,
+                    "tool_name": tool_name,
+                    "params": params,
+                    "param_preview": param_preview(tool_name, params),
+                    "session_id": session_id,
+                    "ts": now.isoformat(),
+                    "tier": trace.tier,
+                    "forced": trace.forced,
+                    "decision_reason": trace.reason,
+                    # 绝对截止时间用于 Web/TUI 倒计时；timeout_s 供旧端兜底/展示
+                    "expires_at": expires_at,
+                    "timeout_s": self._timeout_s,
+                }
+            )
+        except BaseException:
+            # 审批事件发布失败或被取消时回收 pending，避免 Future 永久占位
+            self._pending.pop(tool_use_id, None)
+            raise
 
         try:
             if self._timeout_s > 0:
@@ -155,6 +169,13 @@ class PermissionManager:
             self._pending.pop(tool_use_id, None)
             logger.info("permission: timeout tool_use_id=%s tool=%s", tool_use_id, tool_name)
             return False, "timeout"
+        except asyncio.CancelledError:
+            # 用户提前结束请求：清理挂起 Future，之后到达的审批响应会被安全忽略
+            self._pending.pop(tool_use_id, None)
+            logger.debug(
+                "permission: cancelled pending tool_use_id=%s tool=%s", tool_use_id, tool_name
+            )
+            raise
 
         allowed, effective = self._apply_response(
             raw,

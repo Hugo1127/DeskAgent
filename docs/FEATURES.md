@@ -204,7 +204,7 @@ tier1 / tier2 命中即**强制 ASK**（`forced=True`、`bypassable_by_cache=Fal
 | `-32002` / `-32003` / `-32004` | 会话归属 / 限速 / 令牌过期 | 协议预留，未启用 |
 
 关闭机制（仅本机调试）：`DESK_IPC_AUTH=0` / `[core] auth=false`、`DESK_IPC_TLS=0` / `[core] tls=false`，
-启动时会打印 WARNING。验证：`tests/unit/test_ipc_auth.py`、红队脚本 `scripts/security_smoke.py`
+启动时会打印 WARNING。验证：`tests/unit/core/transport/test_ipc_security.py`、红队脚本 `scripts/security_smoke.py`
 （无令牌 / 错令牌 / 明文连接 / 伪造审批 / 重放 seq / 过期时间戳）。
 
 ## 7. 多客户端
@@ -255,8 +255,8 @@ Web 聊天切换会话或从 Dashboard / Runs 返回时，会通过 `/api/sessio
 | IPC 安全 | `core/transport/runfile.py`、`tls.py`、`socket_server.py`、`socket_client.py`、`bus/envelope.py` |
 | 多端 | `cli/`、`tui/app.py`、`web/server.py`、`web/bridge.py`、`web/static/` |
 
-测试：`tests/unit/` 下 `test_skills.py`、`test_builtin_skills.py`、`test_permission_preview.py`、
-`test_policy_storage.py`、`test_ipc_auth.py`、`test_socket_server.py`、`test_server.py`、
-`test_read_image.py`、`test_task_tool.py`、`test_path_guards.py`、`test_session_list.py`、
-`test_event_writer.py`、`test_permission_expiry.py`、`test_session_cancel.py`、
-`test_tui_permission.py`、`test_tui_cancel.py`（均为单元测试，无需启动 daemon）。
+测试位于 `tests/unit/`，按子系统组织：`core/permissions/`（policy / manager / preview / storage）、
+`core/skills/`（loader / runtime / tools / workflow / builtin）、`core/session/`（历史 / 时间线 / 取消）、
+`core/tools/`（路径安全 / read_image）、`core/transport/`（IPC 安全 / SocketServer）、
+`core/events/`、`core/tasks/`、`core/llm/`、`core/compact/`、`core/test_context.py`、`tui/`、`web/`
+（均为单元测试，无需启动 daemon）。测试目录与编写约定见 `tests/unit/README.md`。

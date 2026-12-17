@@ -245,5 +245,7 @@ EOF
 | `core/subagent/tool.py` | 子 Agent 独立 `SkillRun`（受角色 `allowed_tools` 过滤） |
 | `core/permissions/policy.py` | 两个 Skill 工具默认 `allow` |
 
-测试：`tests/unit/test_skills.py`（catalog / 闸门 / 上限 / 未知 name / 工具可见性 / 显式注入 /
-用户全局目录与 BOM）、`tests/unit/test_builtin_skills.py`（7 个内置 Skill 可解析、白名单正确）。
+测试位于 `tests/unit/core/skills/`：`test_loader.py`（发现、目录/扁平布局、编码与优先级）、
+`test_runtime.py`（catalog / 闸门 / 上限 / 未知 name）、`test_tools.py`（工具调用、事件、可见性）、
+`test_workflow.py`（prompt 组合 / loop 调度 / runner 接线 / 显式注入）、`test_builtin.py`
+（7 个内置 Skill 可解析、白名单正确）、`test_list_command.py`（`skill.list`）。

@@ -21,3 +21,5 @@ workspace/
 .pytest-basetemp/
 tmp*/
 pytest-cache-files-*/
+.tmp-test-*/
+.tmp-pytest/

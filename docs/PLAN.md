@@ -181,7 +181,7 @@ mode = "ask"   # off | ask | block | allowlist
 
 非目标：过滤代理 / 目的地级管控、`network.jsonl` 审计、MCP 子进程注入、AppContainer / 防火墙；
 只覆盖 `bash` 这一路径。涉及文件：`core/config.py`、`permissions/policy.py`、`manager.py`、
-`preview.py`、新增 `tests/unit/test_network_heuristics.py`。
+`preview.py`、新增 `tests/unit/core/permissions/test_network_heuristics.py`。
 
 ## 4. 性能优化
 

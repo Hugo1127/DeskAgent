@@ -41,6 +41,7 @@ dev = [
     "pytest>=8.0",          # 单元测试
     "pytest-asyncio>=0.23", # 异步测试支持
     "types-psutil>=5.9",    # psutil 类型 stub（mypy strict 需要）
+    "httpx2>=2.18.1",       # Starlette 1.6 TestClient 首选的 HTTP 测试客户端
 ]
 
 # ---- Ruff：统一代码风格 ----

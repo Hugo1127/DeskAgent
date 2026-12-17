@@ -203,7 +203,7 @@ src/desk_agent/
 uv sync
 uv run ruff check src tests scripts   # lint
 uv run mypy src                       # 类型检查（strict）
-uv run pytest tests/ -v               # 全量测试（当前均为单元测试，无需启动 daemon）
+uv run pytest tests/ -v               # 全量测试（当前均为单元测试，无需启动 daemon；约定见 tests/unit/README.md）
 uv run python scripts/gen_protocol_doc.py          # 重新生成 docs/WIRE_PROTOCOL.md
 uv run python scripts/gen_protocol_doc.py --check  # 校验协议文档与代码同源
 uv run python scripts/security_smoke.py            # 通信安全红队冒烟

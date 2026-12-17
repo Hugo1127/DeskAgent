@@ -1,4 +1,5 @@
-// 聊天视图：会话侧栏 + 消息流（流式 LLM 文本 / 工具卡片 / run 状态）+ 输入框 + 权限审批。
+// 聊天视图组合根：会话侧栏、运行控制、历史回放与跨模块协调。
+// DOM 渲染、补全菜单、权限队列分别位于 ./chat/ 下的独立模块。
 
 import {
   cancelRun,
@@ -11,54 +12,22 @@ import {
   loadTimeline,
   on,
   onEvent,
-  previewPermission,
-  respondPermission,
   sendMessage,
   switchSession,
 } from "../store.js";
-import { el, icon, permissionModal, toolCard } from "../components.js";
+import { el, icon } from "../components.js";
+import {
+  eventBelongsToSession,
+  eventKey,
+  STOP_BASE_ATTEMPTS,
+  STOP_EXTRA_ATTEMPTS,
+  STOP_RECONCILE_DELAY_MS,
+  STOP_RETRY_DELAY_MS,
+} from "./chat/helpers.js";
+import { ChatTranscript } from "./chat/transcript.js";
+import { PermissionCenter } from "./chat/permissionCenter.js";
+import { SlashCompleter } from "./chat/slashCompleter.js";
 
-const SLASH_COMMANDS = [
-  { name: "compact", description: "Compress context window", kind: "command" },
-];
-
-// Stop 请求的竞态重试参数：/cancel 可能先于 send_message 到达而返回 cancelled=false，
-// 此时保持 stopping，短延迟重试（初次 + 2 次；期间若 run.started 到达再额外给 2 次机会）。
-const STOP_RETRY_DELAY_MS = 160;
-const STOP_BASE_ATTEMPTS = 3;
-const STOP_EXTRA_ATTEMPTS = 2;
-const STOP_RECONCILE_DELAY_MS = 4000;
-
-// 从 Anthropic content（string 或 blocks 数组）中抽取纯文本
-function extractText(content) {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter((b) => b && b.type === "text")
-    .map((b) => b.text || "")
-    .join("");
-}
-
-// 事件指纹（键排序）用于快照与加载期间实时缓冲的去重。
-function stableStringify(value) {
-  if (Array.isArray(value)) return "[" + value.map(stableStringify).join(",") + "]";
-  if (value && typeof value === "object") {
-    return "{" + Object.keys(value).sort().map((key) =>
-      JSON.stringify(key) + ":" + stableStringify(value[key])).join(",") + "}";
-  }
-  return JSON.stringify(value);
-}
-
-function eventKey(evt) {
-  return stableStringify(evt);
-}
-
-function eventBelongsToSession(evt, sessionId, runIds) {
-  if (!evt || typeof evt !== "object") return false;
-  if (evt.session_id) return String(evt.session_id) === String(sessionId);
-  if (evt.run_id) return runIds.has(String(evt.run_id));
-  return false;
-}
 
 export function initChat(root) {
   // ---- 布局 ----
@@ -121,7 +90,6 @@ export function initChat(root) {
   root.appendChild(layout);
 
   const textarea = inputRow.querySelector(".chat-input");
-  const MAX_INPUT_HEIGHT = 200;
 
   const slashMenu = el("div", {
     class: "slash-menu",
@@ -142,11 +110,6 @@ export function initChat(root) {
   inputRow.appendChild(slashMenu);
 
   // ---- 内部状态 ----
-  let currentAssistant = null;
-  let assistantText = "";
-  const toolCards = new Map();
-  const permEvents = new Map(); // toolUseId -> { evt, sessionId }：待审批事件（含其他会话）
-  const openPerms = new Map(); // toolUseId -> { modal, sessionId }：已弹出的弹窗
   let activeRunId = null;
   let sessionRunIds = new Set();
   let awaitingOwnRun = false;
@@ -165,199 +128,20 @@ export function initChat(root) {
   const runOwners = new Map(); // runId -> sessionId（过滤其他会话的 run.finished）
   let lastSessionsRef = null;
 
-  let slashItems = [];
-  let slashIndex = 0;
-  let slashDismissed = false;
-  let lastSlashQuery = null;
-
-  // 输入框随内容增长（占位提示换行时也不会被裁切），到最大高度后内部滚动。
-  function resizeInput() {
-    textarea.style.height = "auto";
-    const next = Math.min(Math.max(textarea.scrollHeight + 2, 46), MAX_INPUT_HEIGHT);
-    textarea.style.height = `${next}px`;
-  }
-
-  function slashQuery() {
-    const match = /^\/(\S*)$/.exec(textarea.value);
-    return match ? match[1] : null;
-  }
-
-  function slashCandidates() {
-    const items = SLASH_COMMANDS.slice();
-    const seen = new Set(items.map((item) => item.name));
-    for (const skill of getState().skills || []) {
-      const name = typeof skill?.name === "string" ? skill.name : "";
-      if (!name || seen.has(name)) continue;
-      seen.add(name);
-      items.push({
-        name,
-        description: typeof skill.description === "string" ? skill.description : "",
-        kind: "skill",
-      });
-    }
-    return items;
-  }
-
-  function syncSlashActive() {
-    const options = slashList.querySelectorAll(".slash-item");
-    options.forEach((option, index) => {
-      const active = index === slashIndex;
-      option.classList.toggle("active", active);
-      option.setAttribute("aria-selected", active ? "true" : "false");
-    });
-    const activeNode = options[slashIndex];
-    if (!slashItems.length || !activeNode) {
-      textarea.removeAttribute("aria-activedescendant");
-      return;
-    }
-    textarea.setAttribute("aria-activedescendant", `slash-option-${slashIndex}`);
-    const listRect = slashList.getBoundingClientRect();
-    const itemRect = activeNode.getBoundingClientRect();
-    if (itemRect.top < listRect.top) {
-      slashList.scrollTop -= listRect.top - itemRect.top + 4;
-    } else if (itemRect.bottom > listRect.bottom) {
-      slashList.scrollTop += itemRect.bottom - listRect.bottom + 4;
-    }
-  }
-
-  function closeSlashMenu() {
-    lastSlashQuery = null;
-    slashMenu.hidden = true;
-    textarea.setAttribute("aria-expanded", "false");
-    textarea.removeAttribute("aria-activedescendant");
-  }
-
-  function renderSlashMenu() {
-    const query = slashQuery();
-    if (query === null || slashDismissed) {
-      closeSlashMenu();
-      return;
-    }
-    const normalized = query.toLowerCase();
-    if (normalized !== lastSlashQuery) {
-      slashIndex = 0;
-      lastSlashQuery = normalized;
-    }
-    const matches = slashCandidates().filter((item) =>
-      !normalized || item.name.toLowerCase().includes(normalized));
-    // 前缀匹配优先，其余子串匹配保持原顺序，避免输入 /re 时误选包含 re 的其他 Skill。
-    slashItems = normalized
-      ? [
-          ...matches.filter((item) => item.name.toLowerCase().startsWith(normalized)),
-          ...matches.filter((item) => !item.name.toLowerCase().startsWith(normalized)),
-        ]
-      : matches;
-    if (!slashItems.length) {
-      slashIndex = 0;
-      slashList.replaceChildren(
-        el("div", { class: "slash-empty" }, `No commands match "/${query}".`),
-      );
-    } else {
-      if (slashIndex >= slashItems.length) slashIndex = 0;
-      slashList.replaceChildren(...slashItems.map((item, index) => {
-        const active = index === slashIndex;
-        return el("button", {
-          type: "button",
-          class: "slash-item" + (active ? " active" : ""),
-          role: "option",
-          id: `slash-option-${index}`,
-          "aria-selected": active ? "true" : "false",
-          tabindex: "-1",
-          onmousedown: (e) => e.preventDefault(),
-          onmouseenter: () => {
-            if (slashIndex !== index) {
-              slashIndex = index;
-              syncSlashActive();
-            }
-          },
-          onclick: () => chooseSlashItem(item),
-        },
-          el("span", { class: "slash-item-icon", "aria-hidden": "true" },
-            icon(item.kind === "command" ? "compress" : "sparkles", 17),
-          ),
-          el("span", { class: "slash-item-text" },
-            el("span", { class: "slash-item-name" },
-              el("span", { class: "slash-prefix" }, "/"),
-              item.name,
-            ),
-            el("span", { class: "slash-item-desc" }, item.description || "No description"),
-          ),
-          el("span", { class: "slash-item-kind" }, item.kind === "command" ? "Command" : "Skill"),
-        );
-      }));
-    }
-    slashMenu.hidden = false;
-    textarea.setAttribute("aria-expanded", "true");
-    syncSlashActive();
-  }
-
-  function chooseSlashItem(item) {
-    textarea.value = `/${item.name} `;
-    slashDismissed = false;
-    slashIndex = 0;
-    closeSlashMenu();
-    resizeInput();
-    textarea.focus();
-    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
-  }
-
-  function setSlashIndex(index) {
-    if (!slashItems.length) return;
-    slashIndex = (index + slashItems.length) % slashItems.length;
-    syncSlashActive();
-  }
-
-  function handleInput() {
-    resizeInput();
-    slashDismissed = false;
-    const opening = slashMenu.hidden && slashQuery() !== null;
-    renderSlashMenu();
-    if (opening) loadSkills().catch(() => {});
-  }
-
-  function onDocumentPointerDown(e) {
-    if (slashMenu.hidden) return;
-    if (e.target === textarea || slashMenu.contains(e.target)) return;
-    slashDismissed = true;
-    closeSlashMenu();
-  }
-
-  textarea.addEventListener("input", handleInput);
-  textarea.addEventListener("blur", () => {
-    slashDismissed = true;
-    closeSlashMenu();
+  const transcript = new ChatTranscript(messages);
+  const permissions = new PermissionCenter({
+    onStop: () => doStop(),
+    onChange: () => renderSessions(),
   });
-  document.addEventListener("pointerdown", onDocumentPointerDown);
-  window.addEventListener("resize", resizeInput);
-  resizeInput();
-  requestAnimationFrame(resizeInput);
-  loadSkills().catch(() => {});
-
-  function scrollToBottom() {
-    messages.scrollTop = messages.scrollHeight;
-  }
-
-  function breakAssistant() {
-    currentAssistant = null;
-    assistantText = "";
-  }
-
-  function appendAssistantToken(token) {
-    if (!currentAssistant) {
-      currentAssistant = el("div", { class: "msg assistant" });
-      messages.appendChild(currentAssistant);
-    }
-    assistantText += token;
-    currentAssistant.textContent = assistantText;
-    scrollToBottom();
-  }
-
-  function appendBlock(node) {
-    breakAssistant();
-    messages.appendChild(node);
-    scrollToBottom();
-    return node;
-  }
+  const slash = new SlashCompleter({
+    textarea,
+    menu: slashMenu,
+    list: slashList,
+    getState,
+    loadSkills,
+    onSubmit: () => doSend(),
+  });
+  slash.attach();
 
   function setRunStatus(text, kind = "") {
     runStatus.textContent = text;
@@ -497,19 +281,13 @@ export function initChat(root) {
       return;
     }
     if (content === "/compact") {
-      textarea.value = "";
-      slashDismissed = false;
-      closeSlashMenu();
-      resizeInput();
+      slash.resetAfterSubmit();
       doCompact();
       return;
     }
-    textarea.value = "";
-    slashDismissed = false;
-    closeSlashMenu();
-    resizeInput();
+    slash.resetAfterSubmit();
     // 乐观渲染用户消息；按钮同步进入运行态（无需等 run.started），立即可点 stop。
-    appendBlock(el("div", { class: "msg user" }, content));
+    transcript.appendUserMessage(content);
     const token = viewToken;
     const willSend = ++sendSeq;
     const pendingMarker = "__pending__:" + willSend;
@@ -657,15 +435,17 @@ export function initChat(root) {
   async function doCompact() {
     const sid = getState().currentSessionId;
     if (!sid) return;
-    appendBlock(el("div", { class: "line system" }, "⚡ compacting context…"));
+    transcript.appendLine("⚡ compacting context…", "system");
     try {
       const r = await compact();
       if (r) {
-        appendBlock(el("div", { class: "line ok" },
-          `⚡ Context compacted — summary=${r.summary_tokens} tokens, saved≈${r.saved_tokens}`));
+        transcript.appendLine(
+          `⚡ Context compacted — summary=${r.summary_tokens} tokens, saved≈${r.saved_tokens}`,
+          "ok",
+        );
       }
     } catch (e) {
-      appendBlock(el("div", { class: "line err" }, "compact error: " + e.message));
+      transcript.appendLine("compact error: " + e.message, "err");
     }
   }
 
@@ -690,157 +470,7 @@ export function initChat(root) {
     }
   }
 
-  // ---- 权限审批：按会话排队，切换会话时只显示当前会话的弹窗 ----
-  function permSid(evt) {
-    return String(evt.session_id || getState().currentSessionId || "");
-  }
-
-  function recordPerm(evt, receivedAt = Date.now()) {
-    const sid = permSid(evt);
-    if (!sid) return;
-    const key = String(evt.tool_use_id);
-    const existing = permEvents.get(key);
-    // 缺少 expires_at 时按“收到时刻”兜底计时；切换会话重开时保留首次记录的时间。
-    permEvents.set(key, {
-      evt,
-      sessionId: sid,
-      receivedAt: existing ? existing.receivedAt : receivedAt,
-    });
-    renderSessions();
-  }
-
-  function dropPerm(toolUseId) {
-    const key = String(toolUseId);
-    const had = permEvents.delete(key);
-    const open = openPerms.get(key);
-    if (open) {
-      open.modal.close();
-      openPerms.delete(key);
-    }
-    if (had || open) renderSessions();
-  }
-
-  // 关闭并移除指定会话的待审批记录/弹窗（服务端已终态：run 取消、waiting/closed，或切换时按快照重建）。
-  function clearPermsForSession(sessionId) {
-    const sid = String(sessionId || "");
-    if (!sid) return;
-    for (const [key, entry] of [...permEvents]) {
-      if (entry.sessionId === sid) dropPerm(key);
-    }
-  }
-
-  // run.finished（尤其 cancelled）后关闭该 run 遗留的审批弹窗：取消后后端不会发 permission.denied。
-  function clearPermsForFinishedRun(runId, sessionId, { replay = false, pendingReplayPerms = null } = {}) {
-    const rid = runId ? String(runId) : "";
-    if (replay && pendingReplayPerms) {
-      for (const [key, pe] of [...pendingReplayPerms]) {
-        if (!rid || String(pe.run_id || "") === rid) pendingReplayPerms.delete(key);
-      }
-    }
-    for (const [key, entry] of [...permEvents]) {
-      const sameRun = rid && entry.evt.run_id && String(entry.evt.run_id) === rid;
-      const sameSessionWithoutRun = !rid && sessionId && entry.sessionId === String(sessionId);
-      if (sameRun || sameSessionWithoutRun) dropPerm(key);
-    }
-  }
-
-  // 切换会话开始时立即关掉其他会话已打开的弹窗（清理其倒计时 timer），当前会话的按快照重建。
-  function closeOtherSessionModals(sessionId) {
-    for (const [key, open] of [...openPerms]) {
-      if (open.sessionId !== sessionId) {
-        open.modal.close();
-        openPerms.delete(key);
-      }
-    }
-  }
-
-  function openPerm(evt) {
-    const key = String(evt.tool_use_id);
-    if (openPerms.has(key) || !permEvents.has(key)) return;
-    const sid = permSid(evt);
-    const entry = permEvents.get(key);
-    const modal = permissionModal(evt, async (toolUseId, decision) => {
-      await respondPermission(toolUseId, decision);
-      // 提交成功即视为已处理，避免切换会话后再次弹出
-      permEvents.delete(String(toolUseId));
-      openPerms.delete(String(toolUseId));
-      renderSessions();
-    }, () => previewPermission(evt.tool_use_id, evt.tool_name, evt.params, sid), {
-      fallbackTimeoutS: getState().permissionTimeoutS,
-      receivedAt: entry ? entry.receivedAt : Date.now(),
-      onStop: () => doStop(),
-    });
-    document.body.appendChild(modal.overlay);
-    modal.focus();
-    openPerms.set(key, { modal, sessionId: sid });
-  }
-
-  // 会话切换时：关闭其他会话的弹窗，弹出当前会话待审批的请求
-  function syncPermModals() {
-    const sid = getState().currentSessionId;
-    for (const [key, open] of [...openPerms]) {
-      if (open.sessionId !== sid) {
-        open.modal.close();
-        openPerms.delete(key);
-      }
-    }
-    if (!sid) return;
-    for (const [key, entry] of [...permEvents]) {
-      if (entry.sessionId === sid && !openPerms.has(key)) openPerm(entry.evt);
-    }
-  }
-
-  // 输入框快捷键：补全菜单优先处理方向键 / Enter / Tab / Esc；
-  // 菜单关闭时 Enter 发送，Shift/Ctrl+Enter 换行。
-  textarea.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
-    if (!slashMenu.hidden) {
-      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && slashItems.length) {
-        e.preventDefault();
-        setSlashIndex(slashIndex + (e.key === "ArrowDown" ? 1 : -1));
-        return;
-      }
-      if ((e.key === "Enter" || (e.key === "Tab" && !e.shiftKey)) && slashItems.length) {
-        e.preventDefault();
-        chooseSlashItem(slashItems[slashIndex]);
-        return;
-      }
-      if (e.key === "Escape") {
-        e.preventDefault();
-        slashDismissed = true;
-        closeSlashMenu();
-        return;
-      }
-    }
-    if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
-      e.preventDefault();
-      doSend();
-    }
-  });
-
-  // ---- 历史渲染 ----
-  function renderHistory(messagesList) {
-    for (const m of messagesList) {
-      if (m.role === "user") {
-        appendBlock(el("div", { class: "msg user" }, extractText(m.content)));
-      } else if (m.role === "assistant") {
-        if (typeof m.content === "string") {
-          if (m.content) appendBlock(el("div", { class: "msg assistant" }, m.content));
-        } else if (Array.isArray(m.content)) {
-          for (const block of m.content) {
-            if (!block) continue;
-            if (block.type === "text" && block.text) {
-              appendBlock(el("div", { class: "msg assistant" }, block.text));
-            } else if (block.type === "tool_use") {
-              const card = toolCard(block.name, block.input);
-              card.root.open = false;
-              appendBlock(card.root);
-            }
-          }
-        }
-      }
-    }
-  }
+  // ---- 会话摘要列表与运行跟踪 ----
 
   // 会话摘要列表更新时，用 session.list[].active_run_id 初始化/校正侧栏的运行跟踪。
   function syncRunningFromSessions(sessions) {
@@ -867,7 +497,6 @@ export function initChat(root) {
     }
   }
 
-  // ---- 侧栏渲染 ----
   function renderSessions() {
     const { sessions, currentSessionId } = getState();
     sessionList.replaceChildren();
@@ -876,7 +505,7 @@ export function initChat(root) {
     }
     for (const s of sessions) {
       const title = s.title || s.id;
-      const pending = [...permEvents.values()].filter((p) => p.sessionId === s.id).length;
+      const pending = permissions.countFor(s.id);
       const active = s.id === currentSessionId;
       const stoppingHere = active && stopPending;
       // 运行态按会话区分：当前会话看本地运行态；其他会话只看跟踪到的活跃 run。
@@ -918,9 +547,7 @@ export function initChat(root) {
     // 进入新会话代次：旧 send/stop 的异步响应与定时器全部失效，按钮状态复位。
     viewToken += 1;
     runEpoch += 1;
-    messages.replaceChildren();
-    breakAssistant();
-    toolCards.clear();
+    transcript.clear();
     activeRunId = null;
     awaitingOwnRun = false;
     stopPending = false;
@@ -955,11 +582,11 @@ export function initChat(root) {
     pendingLiveEvents = [];
     sessionRunIds = new Set();
     resetTranscript();
-    closeOtherSessionModals(sessionId);
+    permissions.closeOtherSessionModals(sessionId);
     if (!sessionId) {
       loadingSession = false;
       pendingLiveEvents = [];
-      syncPermModals();
+      permissions.syncForSession();
       updateRunUi();
       return;
     }
@@ -995,7 +622,7 @@ export function initChat(root) {
         if (evt.run_id) sessionRunIds.add(String(evt.run_id));
       }
       // 快照是目标会话待审批状态的权威来源：清掉旧记录/弹窗（含遗留 timer），再按回放重建。
-      clearPermsForSession(sessionId);
+      permissions.clearForSession(sessionId);
       const pendingReplayPerms = new Map();
       for (const evt of snapshotEvents) {
         handleDaemonEvent(evt, { replay: true, pendingReplayPerms });
@@ -1012,8 +639,8 @@ export function initChat(root) {
         runningBySession.set(sessionId, String(activeRunId));
         // 运行中且仍等待审批的请求在切回会话时重新弹出（已 granted/denied/run 已结束的会被删除）。
         for (const evt of pendingReplayPerms.values()) {
-          if (String(evt.run_id) === String(activeRunId) && permSid(evt) === sessionId) {
-            recordPerm(evt);
+          if (String(evt.run_id) === String(activeRunId) && permissions.sessionIdFor(evt) === sessionId) {
+            permissions.record(evt);
           }
         }
       } else {
@@ -1030,10 +657,10 @@ export function initChat(root) {
       try {
         const data = await loadHistory(sessionId);
         if (seq !== loadRequestSeq || getState().currentSessionId !== sessionId) return;
-        renderHistory(data.messages || []);
+        transcript.renderHistory(data.messages || []);
       } catch (e) {
         if (seq !== loadRequestSeq || getState().currentSessionId !== sessionId) return;
-        appendBlock(el("div", { class: "line err" }, "history error: " + e.message));
+        transcript.appendLine("history error: " + e.message, "err");
       }
     }
 
@@ -1062,7 +689,7 @@ export function initChat(root) {
       loadingSession = false;
     }
     updateRunUi();
-    syncPermModals();
+    permissions.syncForSession();
   }
 
   // ---- daemon 事件处理 ----
@@ -1070,26 +697,20 @@ export function initChat(root) {
     if (!evt || typeof evt !== "object") return;
     const t = evt.type;
     if (t === "llm.token") {
-      appendAssistantToken(evt.token || "");
+      transcript.appendAssistantToken(evt.token || "");
       return;
     }
     // 非 token 事件：结束当前流式块
-    breakAssistant();
+    transcript.breakAssistant();
 
     switch (t) {
       case "session.message_received":
         // 已乐观渲染，跳过（多客户端场景可在此同步）
         break;
 
-      case "skill.invoked": {
-        const args = evt.arguments ? "  " + evt.arguments : "";
-        // via=catalog 表示模型判断后加载；via=explicit 表示用户输入 /name
-        const label = evt.via === "catalog"
-          ? `skill: ${evt.skill_name}`
-          : `/${evt.skill_name}`;
-        appendBlock(el("div", { class: "line skill" }, `${label}${args}`));
+      case "skill.invoked":
+        transcript.renderSkillInvoked(evt);
         break;
-      }
 
       case "run.started": {
         activeRunId = evt.run_id || null;
@@ -1098,13 +719,7 @@ export function initChat(root) {
           sessionRunIds.add(String(evt.run_id));
           runOwners.set(String(evt.run_id), getState().currentSessionId || "");
         }
-        if (replay && evt.goal) {
-          // 事件日志没有 session.message_received；按 run 的 goal 还原用户消息气泡。
-          appendBlock(el("div", { class: "msg user" }, evt.goal));
-        }
-        appendBlock(el("div", { class: "line run" },
-          "run ", el("span", { class: "mono" }, evt.run_id),
-          evt.goal ? "  " + evt.goal.slice(0, 96) : ""));
+        transcript.renderRunStarted(evt, { replay });
         setRunStatus(stopPending && !replay
           ? "stopping run…"
           : "run " + (evt.run_id || "").slice(0, 8) + " — step 0", "warn");
@@ -1114,51 +729,30 @@ export function initChat(root) {
 
       case "step.started":
         if (evt.run_id && evt.run_id !== activeRunId) break;
-        appendBlock(el("div", { class: "line step" }, "step " + evt.step));
+        transcript.renderStep(evt.step);
         setRunStatus(stopPending
           ? "stopping run…"
           : "run " + (activeRunId || "").slice(0, 8) + " — step " + evt.step, "warn");
         break;
 
-      case "tool.call_started": {
-        const card = toolCard(evt.tool_name, evt.params);
-        toolCards.set(String(evt.tool_use_id), card);
-        appendBlock(card.root);
+      case "tool.call_started":
+        transcript.startTool(evt);
         break;
-      }
 
-      case "tool.call_finished": {
-        const card = toolCards.get(String(evt.tool_use_id));
-        if (card) {
-          card.finish(evt.output, evt.elapsed_ms);
-          toolCards.delete(String(evt.tool_use_id));
-        }
+      case "tool.call_finished":
+        transcript.finishTool(evt);
         break;
-      }
 
-      case "tool.call_failed": {
-        const card = toolCards.get(String(evt.tool_use_id));
-        if (card) {
-          if (evt.error_class === "cancelled") {
-            card.cancel(evt.error_message || "Cancelled by user.", evt.elapsed_ms);
-          } else {
-            card.fail(evt.error_message, evt.elapsed_ms);
-          }
-          toolCards.delete(String(evt.tool_use_id));
-        }
+      case "tool.call_failed":
+        transcript.failTool(evt);
         break;
-      }
 
-      case "llm.usage": {
-        const pct = Math.round((evt.context_pct || 0) * 100);
-        appendBlock(el("div", { class: "line usage" },
-          `tokens in=${evt.input_tokens} out=${evt.output_tokens} cache=${evt.cache_read_input_tokens} ctx=${pct}%`));
+      case "llm.usage":
+        transcript.renderUsage(evt);
         break;
-      }
 
       case "context.compacted":
-        appendBlock(el("div", { class: "line ok" },
-          `⚡ Context compacted — original≈${evt.original_tokens} → summary=${evt.summary_tokens}`));
+        transcript.renderContextCompacted(evt);
         break;
 
       case "run.finished": {
@@ -1180,29 +774,14 @@ export function initChat(root) {
           }
         }
         // 取消后后端不会补 permission.denied；关闭该 run 遗留的审批弹窗，并清理回放中的待审批。
-        clearPermsForFinishedRun(finishedRunId, evt.session_id || getState().currentSessionId, {
-          replay,
-          pendingReplayPerms,
-        });
-        if (isCancelled) {
-          // 旧数据 / 丢事件时兜底：把仍处于运行态的工具卡片收尾为 Cancelled。
-          for (const [toolUseId, card] of [...toolCards]) {
-            card.cancel("Cancelled by user.");
-            toolCards.delete(toolUseId);
-          }
-        }
+        permissions.clearForFinishedRun(
+          finishedRunId,
+          evt.session_id || getState().currentSessionId,
+          { replay, pendingReplayPerms },
+        );
+        if (isCancelled) transcript.cancelPendingTools();
         setRunStatus("");
-        const steps = Number.isFinite(Number(evt.steps)) ? Number(evt.steps) : null;
-        const stepsText = steps === null ? "" : ` after ${steps} steps`;
-        if (evt.status === "success") {
-          appendBlock(el("div", { class: "line ok" }, `✓ completed — ${evt.steps} steps`));
-        } else if (isCancelled) {
-          // 用户主动结束：友好的 stopped 行，不按普通失败展示。
-          appendBlock(el("div", { class: "line stopped" }, `■ stopped — run cancelled${stepsText}`));
-        } else {
-          const reason = evt.reason ? "  " + evt.reason : "";
-          appendBlock(el("div", { class: "line err" }, `✗ failed${reason} — ${evt.steps} steps`));
-        }
+        transcript.renderRunFinished(evt);
         if (!replay) updateRunUi();
         break;
       }
@@ -1231,37 +810,35 @@ export function initChat(root) {
         if (replay) {
           if (pendingReplayPerms) pendingReplayPerms.set(String(evt.tool_use_id), evt);
         } else {
-          recordPerm(evt);
-          if (permSid(evt) === getState().currentSessionId) openPerm(evt);
+          permissions.record(evt);
+          if (permissions.sessionIdFor(evt) === getState().currentSessionId) {
+            permissions.openModal(evt);
+          }
         }
         break;
       }
 
       case "permission.denied": {
         if (replay) pendingReplayPerms?.delete(String(evt.tool_use_id));
-        dropPerm(evt.tool_use_id);
+        permissions.drop(evt.tool_use_id);
         if (replay || !evt.session_id || evt.session_id === getState().currentSessionId) {
-          appendBlock(el("div", { class: "line muted" }, `✗ permission denied (${evt.decision})`));
+          transcript.renderPermissionDecision(false, evt.decision);
         }
         break;
       }
 
       case "permission.granted": {
         if (replay) pendingReplayPerms?.delete(String(evt.tool_use_id));
-        dropPerm(evt.tool_use_id);
+        permissions.drop(evt.tool_use_id);
         if (replay || !evt.session_id || evt.session_id === getState().currentSessionId) {
-          appendBlock(el("div", { class: "line ok" }, `✓ permission granted (${evt.decision})`));
+          transcript.renderPermissionDecision(true, evt.decision);
         }
         break;
       }
 
-      case "log.line": {
-        if (evt.level === "ERROR" || evt.level === "WARNING") {
-          appendBlock(el("div", { class: "line muted" },
-            `${evt.level} ${evt.message || ""}`));
-        }
+      case "log.line":
+        transcript.renderLogLine(evt);
         break;
-      }
 
       default:
         break;
@@ -1321,13 +898,13 @@ export function initChat(root) {
       return;
     }
     if (evt.type === "permission.requested") {
-      recordPerm(evt);
-      if (permSid(evt) === sid) openPerm(evt);
+      permissions.record(evt);
+      if (permissions.sessionIdFor(evt) === sid) permissions.openModal(evt);
       if (tracked) renderSessions();
       return;
     }
     if (evt.type === "permission.granted" || evt.type === "permission.denied") {
-      dropPerm(evt.tool_use_id);
+      permissions.drop(evt.tool_use_id);
       if (evt.session_id && evt.session_id !== sid) {
         if (tracked) renderSessions();
         return;
@@ -1335,7 +912,7 @@ export function initChat(root) {
     }
     if (evt.type === "session.waiting_for_input" || evt.type === "session.closed") {
       // 服务端已回到等待输入：该会话不应再有待审批，清理其他会话遗留的计数/弹窗。
-      if (evt.session_id) clearPermsForSession(String(evt.session_id));
+      if (evt.session_id) permissions.clearForSession(String(evt.session_id));
     }
     if (tracked) renderSessions();
     if (!eventBelongsToSession(evt, sid, sessionRunIds)) return;
@@ -1355,7 +932,7 @@ export function initChat(root) {
   function onState() {
     syncRunningFromSessions(getState().sessions);
     renderSessions();
-    if (!slashMenu.hidden) renderSlashMenu();
+    slash.refreshIfOpen();
     const sid = getState().currentSessionId;
     if (sid !== loadedSessionId) {
       loadedSessionId = sid;
@@ -1376,13 +953,10 @@ export function initChat(root) {
     loadingSession = false;
     pendingLiveEvents = [];
     clearReconcileTimer();
-    window.removeEventListener("resize", resizeInput);
-    document.removeEventListener("pointerdown", onDocumentPointerDown);
+    slash.dispose();
     offEvent();
     offState();
-    for (const open of openPerms.values()) open.modal.close();
-    openPerms.clear();
-    permEvents.clear();
+    permissions.dispose();
     runningBySession.clear();
     runOwners.clear();
     root.removeChild(layout);

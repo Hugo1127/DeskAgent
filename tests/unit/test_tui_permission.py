@@ -202,7 +202,7 @@ async def test_countdown_timer_ticks_and_switches_to_expired(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # 加速 tick 并给一个很短的期限，验证每秒刷新回调到期后显示等待服务端判定并停表
-    monkeypatch.setattr("desk_agent.tui.app._COUNTDOWN_INTERVAL_S", 0.05)
+    monkeypatch.setattr("desk_agent.tui.permission_widgets._COUNTDOWN_INTERVAL_S", 0.05)
     app = _Harness(expires_in_s=0.25)
     async with app.run_test() as pilot:
         await pilot.pause()

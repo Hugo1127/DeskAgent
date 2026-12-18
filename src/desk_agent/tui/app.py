@@ -19,7 +19,7 @@ from textual.css.query import NoMatches
 from textual.widget import Widget
 from textual.widgets import Label, Static
 
-from desk_agent.core.config import DeskConfig
+from desk_agent.core.host.config import DeskConfig
 from desk_agent.core.skills.loader import SkillLoader
 from desk_agent.core.transport.helpers import connect_authenticated
 from desk_agent.core.transport.socket_client import IpcError, SocketClient

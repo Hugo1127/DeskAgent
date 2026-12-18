@@ -8,7 +8,7 @@
 
 | 能力 | 用户入口 | 主要实现 |
 |---|---|---|
-| ReAct Agent Loop | 所有 run | `core/loop.py` |
+| ReAct Agent Loop | 所有 run | `core/engine/loop.py` |
 | 类型化事件流 / trace / 回放 | `desk trace`、`desk-tui --replay`、Web 运行视图 | `core/bus`、`core/events`、`core/trace` |
 | 分级权限审批 + dry-run 预览 | CLI / TUI / Web 审批弹窗 | `core/permissions/` |
 | 会话记忆与上下文治理 | session、`note_save`、`/compact` | `core/session/`、`core/compact/` |
@@ -246,8 +246,8 @@ Web 聊天切换会话或从 Dashboard / Runs 返回时，会通过 `/api/sessio
 
 | 主题 | 文件 |
 |---|---|
-| Loop / 运行链路 | `core/loop.py`、`core/runner.py`、`core/context.py` |
-| 事件 / 落盘 / 回放 | `core/events/bus.py`、`core/events/writer.py`、`core/app.py` |
+| Loop / 运行链路 | `core/engine/loop.py`、`core/engine/runner.py`、`core/engine/context.py` |
+| 事件 / 落盘 / 回放 | `core/events/bus.py`、`core/events/writer.py`、`core/host/app.py` |
 | 取消 / 活跃 run 跟踪 | `core/session/manager.py`、`core/tools/invocation.py`、`core/tools/builtin/bash.py` |
 | 权限 | `core/permissions/policy.py`、`manager.py`、`preview.py`、`storage.py` |
 | 会话 / 压缩 | `core/session/`、`core/compact/compactor.py`、`compact/budget.py` |
@@ -258,5 +258,6 @@ Web 聊天切换会话或从 Dashboard / Runs 返回时，会通过 `/api/sessio
 测试位于 `tests/unit/`，按子系统组织：`core/permissions/`（policy / manager / preview / storage）、
 `core/skills/`（loader / runtime / tools / workflow / builtin）、`core/session/`（历史 / 时间线 / 取消）、
 `core/tools/`（路径安全 / read_image）、`core/transport/`（IPC 安全 / SocketServer）、
-`core/events/`、`core/tasks/`、`core/llm/`、`core/compact/`、`core/test_context.py`、`tui/`、`web/`
+`core/events/`、`core/tasks/`、`core/llm/`、`core/compact/`、`core/engine/`（ExecutionContext）、
+`core/host/`（运行环境与接线）、`tui/`、`web/`
 （均为单元测试，无需启动 daemon）。测试目录与编写约定见 `tests/unit/README.md`。

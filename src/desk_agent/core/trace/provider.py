@@ -10,7 +10,7 @@ from desk_agent.core.llm.image_blocks import image_block_placeholder
 from desk_agent.core.llm.types import LlmResponse
 from desk_agent.core.trace.record import TraceRecord
 from desk_agent.core.trace.writer import TraceWriter
-from desk_agent.core.utils import now_utc as _now
+from desk_agent.core.utils.timestamps import now_utc as _now
 
 
 # 递归脱敏 content blocks：任意层级（顶层 user content 或 tool_result 内）的 image 块

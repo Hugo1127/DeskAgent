@@ -20,7 +20,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from desk_agent.core.config import get_config
+from desk_agent.core.host.config import get_config
 from desk_agent.core.transport.helpers import connect_authenticated
 
 GOAL = "用 bash 执行 `echo hello_permission_test`，把结果告诉我"

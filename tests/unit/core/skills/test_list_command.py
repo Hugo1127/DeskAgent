@@ -1,7 +1,7 @@
 """skill.list 命令的单元测试。"""
 from __future__ import annotations
 
-from desk_agent.core.app import CoreApp
+from desk_agent.core.host.app import CoreApp
 from desk_agent.core.skills.loader import Skill, SkillLoader
 
 

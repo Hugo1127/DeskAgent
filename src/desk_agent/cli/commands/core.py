@@ -8,7 +8,7 @@ import sys
 import time
 
 import desk_agent
-from desk_agent.core.config import DeskConfig
+from desk_agent.core.host.config import DeskConfig
 from desk_agent.core.transport import runfile
 from desk_agent.core.transport.helpers import connect_authenticated
 

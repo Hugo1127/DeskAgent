@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from desk_agent.core.runtime_env import RuntimeEnvironment, detect_runtime_environment
+from desk_agent.core.host.runtime_env import RuntimeEnvironment, detect_runtime_environment
 
 
 @dataclass

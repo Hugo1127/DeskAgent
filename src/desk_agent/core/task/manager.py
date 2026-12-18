@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from desk_agent.core.task.model import Task, TaskStatus
-from desk_agent.core.utils import now_utc as _now
+from desk_agent.core.utils.timestamps import now_utc as _now
 
 
 class TaskManager:

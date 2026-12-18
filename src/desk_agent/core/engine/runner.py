@@ -7,18 +7,18 @@ from pathlib import Path
 
 from desk_agent.core.bus.events import RunFinishedEvent, RunStartedEvent
 from desk_agent.core.compact.compactor import Compactor
-from desk_agent.core.config import DeskConfig
-from desk_agent.core.context import ExecutionContext
+from desk_agent.core.engine.context import ExecutionContext
+from desk_agent.core.engine.loop import AgentLoop
+from desk_agent.core.engine.runs import RUNS_DIR, new_run_id
 from desk_agent.core.events.bus import EventBus, EventHandler
 from desk_agent.core.events.writer import EventWriter
+from desk_agent.core.host.config import DeskConfig
+from desk_agent.core.host.runtime_env import RuntimeEnvironment, detect_runtime_environment
 from desk_agent.core.llm.base import LLMProvider
 from desk_agent.core.llm.provider import AnthropicProvider
-from desk_agent.core.loop import AgentLoop
 from desk_agent.core.mcp.server import McpServerManager
 from desk_agent.core.memory.loader import load_context_file
 from desk_agent.core.permissions.manager import PermissionManager
-from desk_agent.core.runs import RUNS_DIR, new_run_id
-from desk_agent.core.runtime_env import RuntimeEnvironment, detect_runtime_environment
 from desk_agent.core.session.model import Session
 from desk_agent.core.session.store import SessionStore
 from desk_agent.core.skills.loader import Skill, SkillLoader
@@ -39,7 +39,7 @@ from desk_agent.core.tools.builtin import (
 from desk_agent.core.tools.registry import ToolRegistry
 from desk_agent.core.trace.provider import TracingProvider
 from desk_agent.core.trace.writer import TraceWriter
-from desk_agent.core.utils import now_utc as _now
+from desk_agent.core.utils.timestamps import now_utc as _now
 
 logger = logging.getLogger(__name__)
 

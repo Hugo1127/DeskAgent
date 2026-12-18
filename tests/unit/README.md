@@ -8,15 +8,16 @@ tests/unit/
 ├── conftest.py                  # 共享夹具：tmp_workdir / working_dir
 ├── core/
 │   ├── compact/                 # 上下文压缩与图片估算
+│   ├── engine/                  # ExecutionContext
 │   ├── events/                  # EventWriter 事件落盘与隔离
+│   ├── host/                    # 运行环境探测、prompt 注入与 AgentLoop 接线
 │   ├── llm/                     # 图片内容块构造与脱敏
 │   ├── permissions/             # policy / manager / preview / storage
 │   ├── session/                 # 列表、历史、时间线、取消（含集成场景）
 │   ├── skills/                  # loader / runtime / tools / workflow / builtin / list 命令
 │   ├── tasks/                   # 统一 task 工具
 │   ├── tools/                   # 路径安全、read_image 工具
-│   ├── transport/               # IPC 鉴权、run 文件、TLS、SocketServer
-│   └── test_context.py          # ExecutionContext
+│   └── transport/               # IPC 鉴权、run 文件、TLS、SocketServer
 ├── tui/                         # 假 client + 事件工厂驱动的 TUI 测试
 └── web/                         # FastAPI REST 端点测试（桩桥接）
 ```

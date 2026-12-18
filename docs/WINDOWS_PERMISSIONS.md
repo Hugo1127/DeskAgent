@@ -13,7 +13,7 @@ PermissionError: [WinError 5] 拒绝访问。: 'C:\Users\<user>\.desk\sessions'
 
 | 崩溃点 | 写入目标 |
 |--------|----------|
-| `core/logging_setup.py` → `setup_logging` | `logs/core.log` |
+| `core/host/logging_setup.py` → `setup_logging` | `logs/core.log` |
 | `core/transport/tls.py` → `generate_self_signed` | `run/desk.key`、`run/desk.crt` |
 | `core/trace/writer.py` → `TraceWriter._drain` | `traces/daemon.jsonl` |
 | `core/session/store.py` → `SessionStore.__init__` | `sessions/`（`mkdir`） |

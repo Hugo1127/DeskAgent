@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from desk_agent.core.app import CoreApp
 from desk_agent.core.bus.envelope import HandlerError
+from desk_agent.core.host.app import CoreApp
 from desk_agent.core.session.manager import SessionManager
 from desk_agent.core.session.store import SessionStore
 from tests.unit.core.session.support import make_session, write_events

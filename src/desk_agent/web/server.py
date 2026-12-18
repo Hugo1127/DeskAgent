@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import desk_agent
-from desk_agent.core.config import DeskConfig
+from desk_agent.core.host.config import DeskConfig
 from desk_agent.core.permissions.policy import PermissionResponseDecision
 from desk_agent.core.transport.socket_client import IpcError
 from desk_agent.web.bridge import CoreBridge

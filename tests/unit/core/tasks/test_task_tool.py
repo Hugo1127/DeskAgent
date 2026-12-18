@@ -8,9 +8,9 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from desk_agent.core.config import DeskConfig
+from desk_agent.core.engine.runner import AgentRunner
+from desk_agent.core.host.config import DeskConfig
 from desk_agent.core.permissions.policy import PermissionDecision, evaluate, param_preview
-from desk_agent.core.runner import AgentRunner
 from desk_agent.core.task.manager import TaskManager
 from desk_agent.core.tools.base import ToolResult
 from desk_agent.core.tools.builtin.task import TaskParams, TaskTool

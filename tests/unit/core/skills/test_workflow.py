@@ -4,11 +4,11 @@ from __future__ import annotations
 import json
 
 from desk_agent.core.bus.events import SkillInvokedEvent
-from desk_agent.core.config import DeskConfig
-from desk_agent.core.context import ExecutionContext
+from desk_agent.core.engine.context import ExecutionContext
+from desk_agent.core.engine.loop import AgentLoop
+from desk_agent.core.engine.runner import AgentRunner
 from desk_agent.core.events.bus import EventBus
-from desk_agent.core.loop import AgentLoop
-from desk_agent.core.runner import AgentRunner
+from desk_agent.core.host.config import DeskConfig
 from desk_agent.core.session.manager import SessionManager
 from desk_agent.core.session.store import SessionStore
 from desk_agent.core.skills.loader import SkillLoader

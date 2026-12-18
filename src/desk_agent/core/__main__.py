@@ -1,3 +1,3 @@
-from desk_agent.core.app import run
+from desk_agent.core.host.app import run
 
 run()

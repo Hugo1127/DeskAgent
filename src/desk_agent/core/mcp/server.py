@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from desk_agent.core.config import McpServerConfig
+from desk_agent.core.host.config import McpServerConfig
 from desk_agent.core.mcp.client import McpClient
 from desk_agent.core.mcp.tool import McpTool
 from desk_agent.core.tools.registry import ToolRegistry

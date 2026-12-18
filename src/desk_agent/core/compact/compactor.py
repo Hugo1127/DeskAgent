@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING, Any
 from desk_agent.core.bus.events import ContextCompactedEvent
 from desk_agent.core.events.bus import EventBus
 from desk_agent.core.llm.image_blocks import estimate_image_tokens, image_block_placeholder
-from desk_agent.core.utils import compact_ts as _ts_compact
-from desk_agent.core.utils import now_utc as _now
+from desk_agent.core.utils.timestamps import compact_ts as _ts_compact
+from desk_agent.core.utils.timestamps import now_utc as _now
 
 if TYPE_CHECKING:
-    from desk_agent.core.context import ExecutionContext
+    from desk_agent.core.engine.context import ExecutionContext
     from desk_agent.core.llm.base import LLMProvider
 
 logger = logging.getLogger(__name__)

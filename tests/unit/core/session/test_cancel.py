@@ -6,14 +6,14 @@ from typing import Any
 
 import pytest
 
-from desk_agent.core.app import CoreApp
 from desk_agent.core.bus.envelope import HandlerError
 from desk_agent.core.bus.events import PermissionRequestedEvent
-from desk_agent.core.config import DeskConfig
+from desk_agent.core.engine.runner import AgentRunner
 from desk_agent.core.events.bus import EventBus
+from desk_agent.core.host.app import CoreApp
+from desk_agent.core.host.config import DeskConfig
 from desk_agent.core.llm.types import LlmResponse, ToolCallBlock, UsageStats
 from desk_agent.core.permissions.manager import PermissionManager
-from desk_agent.core.runner import AgentRunner
 from desk_agent.core.session.store import SessionStore
 from tests.unit.core.session.support import make_manager, read_events
 

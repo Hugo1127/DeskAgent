@@ -45,7 +45,7 @@
 | F-03 | `cli/commands/core.py` | `desk core stop` 发 SIGTERM；Windows 上直接强杀，跳过清理链路 | P0 |
 | F-04 | `cli/commands/core.py` | `Popen(start_new_session=True)` 在 Windows 被忽略，关终端带走 daemon | P0 |
 | F-05 / F-06 | `tools/builtin/bash.py`、`permissions/preview.py` | 工具名 `bash`，实际是 `%COMSPEC%`；预览固定 `bash -n`，与执行解释器不一致 | P1 |
-| F-09 | `config.py`、`runfile.py`、`app.py` | 状态目录固定 `~/.desk`，服务账号下解析不可控 | P1 |
+| F-09 | `core/host/config.py`、`transport/runfile.py`、`core/host/app.py` | 状态目录固定 `~/.desk`，服务账号下解析不可控 | P1 |
 | F-10 | `transport/tls.py`、`runfile.py` | `chmod 0600` 仅 POSIX 生效，Windows 私钥依赖继承 ACL | P1 |
 | F-15 | `core/mcp/client.py` | Windows 上 `npx` / `uvx` 是 `.cmd` shim，`create_subprocess_exec` 直接失败 | P2 |
 | F-16 | `bash.py`、`mcp/client.py` | 超时只 `kill()` 直接子进程，孙进程残留 | P2 |
@@ -104,7 +104,7 @@ core/hostenv/
   并在启动日志打印解析后的绝对路径。
 - Windows 私钥保护：`DESK_HOME` 创建时收紧 ACL（`icacls ... /inheritance:r /grant:r "<user>:(OI)(CI)F"`）；
   `os.chmod` 保持现状（不要误以为它保护了 Windows）。
-- `core/runs.py` 的 `Path("runs")` 改为会话目录派生（cwd 在服务化后不可控）。
+- `core/engine/runs.py` 的 `Path("runs")` 改为会话目录派生（cwd 在服务化后不可控）。
 - 路径守卫加 Windows 保留名（`CON`/`NUL`/`COM1-9`）、尾随点空格、ADS 冒号，仅在 `os.name == "nt"` 启用。
 
 **⑤ 子进程与 MCP**
@@ -180,7 +180,7 @@ mode = "ask"   # off | ask | block | allowlist
 | 预览 | `permissions/preview.py` 命中网络规则时标注「将发起网络访问（目标不可静态确定）」 |
 
 非目标：过滤代理 / 目的地级管控、`network.jsonl` 审计、MCP 子进程注入、AppContainer / 防火墙；
-只覆盖 `bash` 这一路径。涉及文件：`core/config.py`、`permissions/policy.py`、`manager.py`、
+只覆盖 `bash` 这一路径。涉及文件：`core/host/config.py`、`permissions/policy.py`、`manager.py`、
 `preview.py`、新增 `tests/unit/core/permissions/test_network_heuristics.py`。
 
 ## 4. 性能优化

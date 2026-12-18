@@ -181,16 +181,25 @@ TUI 按 `Ctrl+C`；正在等待的审批会随请求一起取消。
 src/desk_agent/
 ├── cli/                    # desk 客户端（main.py + commands/{chat,core,ping,run,trace,version}.py）
 ├── core/
-│   ├── app.py              # 守护进程入口（命令分发、订阅、生命周期）
-│   ├── loop.py / runner.py / context.py    # ReAct 循环 / 运行链路组装 / 上下文
+│   ├── host/               # 进程级宿主
+│   │   ├── app.py          # 守护进程入口（命令分发、订阅、生命周期）
+│   │   ├── config.py       # 配置模型与分层加载
+│   │   ├── logging_setup.py
+│   │   └── runtime_env.py  # 运行环境探测与 system prompt 环境段
+│   ├── engine/             # 单次 run 执行链
+│   │   ├── loop.py         # ReAct 循环
+│   │   ├── runner.py       # 运行链路组装
+│   │   ├── context.py      # ExecutionContext
+│   │   └── runs.py         # run ID 与目录
+│   ├── utils/
+│   │   └── timestamps.py   # UTC 时间戳（ISO 8601 / 紧凑文件名）
 │   ├── bus/ · events/      # 类型化命令与事件 + EventBus / events.jsonl
 │   ├── transport/          # TCP server/client + TLS + run 文件 + IPC 广播
 │   ├── tools/              # BaseTool、registry、path_guard、invocation、builtin/
 │   ├── permissions/        # 分级审批（policy / manager / preview / storage）
 │   ├── session/ · compact/ # 会话存储 / 上下文压缩
 │   ├── skills/ · subagent/ · agents/       # Skill（loader/runtime/tools/builtin）/ 子 Agent / 角色 TOML
-│   ├── mcp/ · trace/ · task/ · memory/ · llm/  # MCP 客户端 / trace / 子任务 / 上下文加载 / LLM Provider
-│   └── config.py · logging_setup.py · runs.py · utils.py
+│   └── mcp/ · trace/ · task/ · memory/ · llm/  # MCP 客户端 / trace / 子任务 / 上下文加载 / LLM Provider
 ├── tui/                    # Textual 终端 UI
 └── web/                    # Web UI
     ├── bridge.py / server.py / __main__.py  # 桥接客户端 / REST+WS 应用 / 入口

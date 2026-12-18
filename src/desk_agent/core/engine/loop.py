@@ -5,12 +5,12 @@ import logging
 from typing import TYPE_CHECKING
 
 from desk_agent.core.bus.events import StepFinishedEvent, StepStartedEvent
-from desk_agent.core.context import ExecutionContext
+from desk_agent.core.engine.context import ExecutionContext
 from desk_agent.core.events.bus import EventBus
 from desk_agent.core.llm.base import LLMProvider
 from desk_agent.core.tools.invocation import invoke_tool
 from desk_agent.core.tools.registry import ToolRegistry
-from desk_agent.core.utils import now_utc as _now
+from desk_agent.core.utils.timestamps import now_utc as _now
 
 if TYPE_CHECKING:
     from desk_agent.core.compact.compactor import Compactor

@@ -20,7 +20,7 @@ from desk_agent.core.llm.types import ToolCallBlock
 from desk_agent.core.tools.base import ToolResult
 from desk_agent.core.tools.errors import RateLimitedError
 from desk_agent.core.tools.registry import ToolRegistry
-from desk_agent.core.utils import now_utc as _now
+from desk_agent.core.utils.timestamps import now_utc as _now
 
 if TYPE_CHECKING:
     from desk_agent.core.permissions.manager import PermissionManager

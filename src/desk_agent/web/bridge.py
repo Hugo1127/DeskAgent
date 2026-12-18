@@ -15,7 +15,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from desk_agent.core.config import DeskConfig
+from desk_agent.core.host.config import DeskConfig
 from desk_agent.core.transport.helpers import connect_authenticated
 from desk_agent.core.transport.socket_client import IpcError, SocketClient
 

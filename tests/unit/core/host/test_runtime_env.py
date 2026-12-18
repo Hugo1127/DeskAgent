@@ -7,18 +7,18 @@ from pathlib import Path
 
 import pytest
 
-from desk_agent.core import runtime_env as runtime_env_module
-from desk_agent.core.config import DeskConfig
-from desk_agent.core.context import ExecutionContext
+from desk_agent.core.engine.context import ExecutionContext
+from desk_agent.core.engine.loop import AgentLoop
+from desk_agent.core.engine.runner import AgentRunner
 from desk_agent.core.events.bus import EventBus
-from desk_agent.core.llm.types import LlmResponse
-from desk_agent.core.loop import AgentLoop
-from desk_agent.core.runner import AgentRunner
-from desk_agent.core.runtime_env import (
+from desk_agent.core.host import runtime_env as runtime_env_module
+from desk_agent.core.host.config import DeskConfig
+from desk_agent.core.host.runtime_env import (
     RuntimeEnvironment,
     detect_runtime_environment,
     parse_os_release,
 )
+from desk_agent.core.llm.types import LlmResponse
 from desk_agent.core.skills.loader import SkillLoader
 from desk_agent.core.tools.registry import ToolRegistry
 

@@ -8,12 +8,12 @@ from pydantic import BaseModel, ConfigDict
 
 from desk_agent.core.agents.loader import AgentProfile, AgentProfileLoader
 from desk_agent.core.bus.events import SubagentFinishedEvent, SubagentStartedEvent
-from desk_agent.core.context import ExecutionContext
+from desk_agent.core.engine.context import ExecutionContext
+from desk_agent.core.engine.loop import AgentLoop
+from desk_agent.core.engine.runs import new_run_id
 from desk_agent.core.events.bus import EventBus
 from desk_agent.core.events.writer import EventWriter
-from desk_agent.core.loop import AgentLoop
-from desk_agent.core.runs import new_run_id
-from desk_agent.core.runtime_env import RuntimeEnvironment, detect_runtime_environment
+from desk_agent.core.host.runtime_env import RuntimeEnvironment, detect_runtime_environment
 from desk_agent.core.skills.loader import SkillLoader
 from desk_agent.core.skills.runtime import SkillRun
 from desk_agent.core.skills.tools import SkillCatalogTool, UseSkillTool
@@ -25,7 +25,7 @@ from desk_agent.core.tools.builtin.read_file import ReadFileTool
 from desk_agent.core.tools.builtin.task import TaskTool
 from desk_agent.core.tools.builtin.write_file import WriteFileTool
 from desk_agent.core.tools.registry import ToolRegistry
-from desk_agent.core.utils import now_utc as _now
+from desk_agent.core.utils.timestamps import now_utc as _now
 
 if TYPE_CHECKING:
     from desk_agent.core.llm.base import LLMProvider

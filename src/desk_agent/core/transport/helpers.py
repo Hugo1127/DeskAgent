@@ -9,7 +9,7 @@ CLI / TUI 统一走 `connect_authenticated`，保证每次连接都使用最新�
 from __future__ import annotations
 
 import desk_agent
-from desk_agent.core.config import DeskConfig
+from desk_agent.core.host.config import DeskConfig
 from desk_agent.core.transport.runfile import read_cert_pem, read_daemon_file
 from desk_agent.core.transport.socket_client import IpcError, SocketClient
 from desk_agent.core.transport.tls import client_context

@@ -49,16 +49,16 @@ from desk_agent.core.bus.commands import (
 )
 from desk_agent.core.bus.envelope import EventPushEnvelope
 from desk_agent.core.bus.events import SessionClosedEvent
-from desk_agent.core.config import DeskConfig, get_config
+from desk_agent.core.engine.runner import AgentRunner
+from desk_agent.core.engine.runs import events_file, new_run_id
 from desk_agent.core.events.bus import EventBus
+from desk_agent.core.host.config import DeskConfig, get_config
+from desk_agent.core.host.logging_setup import setup_logging
+from desk_agent.core.host.runtime_env import RuntimeEnvironment, detect_runtime_environment
 from desk_agent.core.llm.provider import AnthropicProvider
-from desk_agent.core.logging_setup import setup_logging
 from desk_agent.core.mcp.server import McpServerManager
 from desk_agent.core.permissions.manager import PermissionManager
 from desk_agent.core.permissions.storage import load_policy_file
-from desk_agent.core.runner import AgentRunner
-from desk_agent.core.runs import events_file, new_run_id
-from desk_agent.core.runtime_env import RuntimeEnvironment, detect_runtime_environment
 from desk_agent.core.session import SessionManager, SessionStore
 from desk_agent.core.skills.loader import SkillLoader
 from desk_agent.core.trace.record import TraceRecord
@@ -66,7 +66,7 @@ from desk_agent.core.trace.writer import TraceWriter
 from desk_agent.core.transport import runfile, tls
 from desk_agent.core.transport.ipc_broadcaster import IpcEventBroadcaster
 from desk_agent.core.transport.socket_server import SocketServer, get_connection_writer
-from desk_agent.core.utils import now_utc as _now
+from desk_agent.core.utils.timestamps import now_utc as _now
 
 logger = logging.getLogger(__name__)
 

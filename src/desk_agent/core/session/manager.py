@@ -17,17 +17,17 @@ from desk_agent.core.bus.events import (
     SessionWaitingForInputEvent,
     SkillInvokedEvent,
 )
+from desk_agent.core.engine.runs import new_run_id
 from desk_agent.core.events.bus import EventBus
-from desk_agent.core.runs import new_run_id
 from desk_agent.core.session.model import Session, SessionMode
 from desk_agent.core.session.store import SessionStore
 from desk_agent.core.skills.loader import Skill, SkillLoader
 from desk_agent.core.skills.runtime import format_active_skill
-from desk_agent.core.utils import now_utc as _now
+from desk_agent.core.utils.timestamps import now_utc as _now
 
 if TYPE_CHECKING:
+    from desk_agent.core.engine.runner import AgentRunner
     from desk_agent.core.llm.base import LLMProvider
-    from desk_agent.core.runner import AgentRunner
 
 SESSION_NOT_FOUND = -32010
 SESSION_CLOSED = -32011

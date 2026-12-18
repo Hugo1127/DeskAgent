@@ -1,7 +1,7 @@
 """ExecutionContext 单元测试：取消时补全未完成 tool_use 的结果。"""
 from __future__ import annotations
 
-from desk_agent.core.context import ExecutionContext
+from desk_agent.core.engine.context import ExecutionContext
 
 
 def test_close_pending_tool_uses_repairs_partial_tool_step() -> None:

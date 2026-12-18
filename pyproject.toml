@@ -25,7 +25,7 @@ dependencies = [
 # 安装后可在 PATH 中执行的入口：`desk` / `desk-core` / `desk-tui` / `desk-web`
 [project.scripts]
 desk = "desk_agent.cli.main:main"
-desk-core = "desk_agent.core.app:run"
+desk-core = "desk_agent.core.host.app:run"
 desk-tui = "desk_agent.tui.__main__:main"
 desk-web = "desk_agent.web.__main__:main"
 

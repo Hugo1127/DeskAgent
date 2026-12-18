@@ -4,8 +4,8 @@ import argparse
 import logging
 import os
 
-from desk_agent.core.config import get_config
-from desk_agent.core.logging_setup import open_rotating_file_handler
+from desk_agent.core.host.config import get_config
+from desk_agent.core.host.logging_setup import open_rotating_file_handler
 from desk_agent.tui.app import DeskTuiApp
 
 _DEFAULT_TUI_LOG = "~/.desk/logs/tui.log"

@@ -1,3 +1,5 @@
+"""UTC 时间戳：事件/日志用 ISO 8601 字符串与文件名用紧凑格式。"""
+
 from __future__ import annotations
 
 import datetime

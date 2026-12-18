@@ -11,7 +11,7 @@ import httpx
 from desk_agent.core.bus.events import LlmModelSelectedEvent, LlmTokenEvent, LlmUsageEvent
 from desk_agent.core.events.bus import EventBus
 from desk_agent.core.llm.types import LlmResponse, ToolCallBlock, UsageStats
-from desk_agent.core.utils import now_utc as _now
+from desk_agent.core.utils.timestamps import now_utc as _now
 
 _MODEL_CONTEXT_WINDOWS: dict[str, int] = {
     "claude-sonnet-4-6": 200_000,

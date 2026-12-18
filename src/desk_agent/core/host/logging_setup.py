@@ -5,7 +5,7 @@ import logging.handlers
 import sys
 from pathlib import Path
 
-from desk_agent.core.config import DeskConfig
+from desk_agent.core.host.config import DeskConfig
 
 _TEXT_FMT = 'level=%(levelname)s ts=%(asctime)s source=%(name)s msg="%(message)s"'
 _JSON_FMT = '{"level":"%(levelname)s","ts":"%(asctime)s","source":"%(name)s","msg":"%(message)s"}'

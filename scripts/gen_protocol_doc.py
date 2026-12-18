@@ -453,7 +453,7 @@ def generate() -> str:
         "\n",
         _model_section("LogLineEvent", LogLineEvent,
             {"type": "log.line", "run_id": run_id, "level": "INFO",
-             "source": "desk_agent.core.loop", "message": "step 1 started", "ts": ts}),
+             "source": "desk_agent.core.engine.loop", "message": "step 1 started", "ts": ts}),
         "\n## 会话事件（Session Events）\n\n",
         _model_section("SessionCreatedEvent", SessionCreatedEvent,
             {"type": "session.created", "session_id": session_id, "mode": "chat", "ts": ts}),

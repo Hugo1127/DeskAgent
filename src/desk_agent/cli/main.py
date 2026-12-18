@@ -9,8 +9,8 @@ from desk_agent.cli.commands.ping import cmd_ping
 from desk_agent.cli.commands.run import cmd_run
 from desk_agent.cli.commands.trace import cmd_trace
 from desk_agent.cli.commands.version import cmd_version
-from desk_agent.core.config import get_config
-from desk_agent.core.logging_setup import setup_logging
+from desk_agent.core.host.config import get_config
+from desk_agent.core.host.logging_setup import setup_logging
 
 
 # CLI 主入口：解析命令行参数并分发到对应子命令

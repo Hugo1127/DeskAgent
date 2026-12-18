@@ -19,7 +19,7 @@ from desk_agent.core.skills.runtime import (
     format_skill_load,
 )
 from desk_agent.core.tools.base import BaseTool, ToolResult
-from desk_agent.core.utils import now_utc as _now
+from desk_agent.core.utils.timestamps import now_utc as _now
 
 
 class SkillCatalogParams(BaseModel):

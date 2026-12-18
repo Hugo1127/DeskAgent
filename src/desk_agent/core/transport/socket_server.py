@@ -31,7 +31,7 @@ from desk_agent.core.bus.envelope import (
 from desk_agent.core.trace.record import TraceRecord
 from desk_agent.core.trace.writer import TraceWriter
 from desk_agent.core.transport.ipc_broadcaster import IpcEventBroadcaster
-from desk_agent.core.utils import now_utc as _now
+from desk_agent.core.utils.timestamps import now_utc as _now
 
 logger = logging.getLogger(__name__)
 

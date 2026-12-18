@@ -796,7 +796,7 @@
   "type": "log.line",
   "run_id": "20260516-100000-abc123",
   "level": "INFO",
-  "source": "desk_agent.core.loop",
+  "source": "desk_agent.core.engine.loop",
   "message": "step 1 started",
   "ts": "2026-05-16T10:00:00.001Z"
 }

@@ -6,8 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from desk_agent.core.session.model import Session
-from desk_agent.core.utils import compact_ts
-from desk_agent.core.utils import now_utc as _now
+from desk_agent.core.utils.timestamps import compact_ts
+from desk_agent.core.utils.timestamps import now_utc as _now
 
 logger = logging.getLogger(__name__)
 

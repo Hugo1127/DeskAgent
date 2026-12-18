@@ -13,8 +13,8 @@ import webbrowser
 
 import uvicorn
 
-from desk_agent.core.config import get_config
-from desk_agent.core.logging_setup import open_rotating_file_handler
+from desk_agent.core.host.config import get_config
+from desk_agent.core.host.logging_setup import open_rotating_file_handler
 from desk_agent.web.bridge import CoreBridge
 from desk_agent.web.server import WebServerConfig, create_app
 

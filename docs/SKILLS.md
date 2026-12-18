@@ -253,8 +253,8 @@ EOF
 | `core/skills/runtime.py` | `SkillRun` 状态机、catalog / 加载 / 显式注入文本、上限常量 |
 | `core/skills/tools.py` | `SkillCatalogTool`、`UseSkillTool`、`skill.invoked` 事件 |
 | `core/tools/base.py` / `registry.py` | `is_available()` 与 schema 过滤 |
-| `core/loop.py` / `core/context.py` | `SKILL_PROTOCOL` 注入、`system_prompt_extra` 追加 |
-| `core/runner.py` / `core/session/manager.py` | 每 run 建 `SkillRun` / 显式 `/name` 语义 |
+| `core/engine/loop.py` / `core/engine/context.py` | `SKILL_PROTOCOL` 注入、`system_prompt_extra` 追加 |
+| `core/engine/runner.py` / `core/session/manager.py` | 每 run 建 `SkillRun` / 显式 `/name` 语义 |
 | `core/subagent/tool.py` | 子 Agent 独立 `SkillRun`（受角色 `allowed_tools` 过滤） |
 | `core/permissions/policy.py` | 两个 Skill 工具默认 `allow` |
 

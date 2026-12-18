@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 
-from desk_agent.core.config import DeskConfig
+from desk_agent.core.host.config import DeskConfig
 from desk_agent.core.trace.record import TraceRecord
 
 _COLORS = {

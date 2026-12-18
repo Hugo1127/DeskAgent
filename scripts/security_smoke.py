@@ -40,7 +40,7 @@ from typing import Any
 
 import desk_agent
 from desk_agent.core.bus.envelope import JsonRpcRequest
-from desk_agent.core.config import get_config
+from desk_agent.core.host.config import get_config
 from desk_agent.core.transport.runfile import read_cert_pem, read_daemon_file
 from desk_agent.core.transport.socket_client import IpcError, SocketClient
 from desk_agent.core.transport.tls import client_context

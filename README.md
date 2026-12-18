@@ -26,20 +26,20 @@ DeskAgent 是一个**本地 AI Agent 运行时**（mini 版 Claude Code）：常
 
 ```
 ┌──────────────┐   ┌──────────────┐              ┌──────────────────┐
-│   desk CLI   │   │   desk-tui   │              │     浏览器        │
+│   desk CLI   │   │   desk-tui   │              │     browser      │
 └───────┬──────┘   └───────┬──────┘              └────────┬─────────┘
         │                  │                              │ HTTP/REST + WS :9987
-        │  JSON-RPC 2.0 over NDJSON + TLS :9986            ▼
+        │  JSON-RPC 2.0 over NDJSON + TLS :9986           ▼
         │                  │                      ┌──────────────────┐
         │                  │                      │     desk-web     │
-        │                  │                      │ (桥接客户端+服务) │
+        │                  │                      │     (Client)     │
         │                  │                      └────────┬─────────┘
         ▼                  ▼                               │ JSON-RPC 2.0 over NDJSON + TLS :9986
-┌─────────────────────────────────────────────────────────▼─────────┐
+┌──────────────────────────────────────────────────────────▼────────┐
 │                         desk-core (daemon)                        │
-│  AgentRunner → AgentLoop（ReAct: plan → act → observe）            │
-│  ToolRegistry · PermissionMgr · EventBus · Session · Compactor     │
-│  Skills · Subagent · MCP · Trace                                   │
+│  AgentRunner → AgentLoop(ReAct: plan → act → observe)             │
+│  ToolRegistry · PermissionMgr · EventBus · Session · Compactor    │
+│  Skills · Subagent · MCP · Trace                                  │
 └───────────────────────────────────────────────────────────────────┘
 ```
 

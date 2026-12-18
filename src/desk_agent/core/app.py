@@ -58,6 +58,7 @@ from desk_agent.core.permissions.manager import PermissionManager
 from desk_agent.core.permissions.storage import load_policy_file
 from desk_agent.core.runner import AgentRunner
 from desk_agent.core.runs import events_file, new_run_id
+from desk_agent.core.runtime_env import RuntimeEnvironment, detect_runtime_environment
 from desk_agent.core.session import SessionManager, SessionStore
 from desk_agent.core.skills.loader import SkillLoader
 from desk_agent.core.trace.record import TraceRecord
@@ -100,6 +101,7 @@ class CoreApp:
         self._permission_manager: PermissionManager | None = None
         self._mcp_manager: McpServerManager | None = None
         self._skill_loader: SkillLoader | None = None
+        self._runtime_env: RuntimeEnvironment | None = None
 
     # 处理 core.ping 请求，返回服务版本、运行时长和接收时间
     async def _ping_handler(self, params: dict[str, Any]) -> PongResult:
@@ -312,6 +314,9 @@ class CoreApp:
         self._start_time = time.monotonic()
         self._config = get_config()
         setup_logging(self._config)
+        # 启动时探测一次，后续所有 run（含子 Agent）复用同一份权威环境信息。
+        self._runtime_env = detect_runtime_environment()
+        logger.info("runtime environment: %s", self._runtime_env.log_summary())
 
         if self._config.trace.enabled:
             trace_path = Path(self._config.trace.file).expanduser()
@@ -364,6 +369,7 @@ class CoreApp:
                 permission_manager=self._permission_manager,
                 mcp_manager=self._mcp_manager,
                 skill_loader=skill_loader,
+                runtime_env=self._runtime_env,
             ),
             bus=self._bus,
             provider=compact_provider,

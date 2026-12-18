@@ -172,6 +172,19 @@ skill_catalog
 显式 `/name` 的正文写入 `ExecutionContext.system_prompt_extra`，**不替换基础 prompt**：
 Agent 身份、工具规范、安全约束不丢；记忆层（Global / Project / Session Notes）仍最后追加。
 
+### 4.5.1 运行环境与 bash 命令约束
+
+core 启动时探测一次本机运行环境（Windows/macOS/Linux 详细版本、构建号、架构、内核与 Python；
+Windows 为 `cmd.exe`，POSIX 为 `/bin/sh`），以 `## 运行环境 Runtime Environment` 段注入
+system prompt，所有 run 与子 Agent 共用同一份结果。模型不需要也不应再自行探测平台或 Shell。
+
+- Windows 环境：`bash` 工具实际通过 `cmd.exe` 执行；禁止调用 `powershell`/`pwsh` 或 PowerShell
+  cmdlet，工具执行前会按命令文本拒绝。
+- 所有环境：`bash` 命令只允许 ASCII 字符（禁止中文/CJK 及其他非 ASCII），工具描述与运行时校验
+  双重约束。
+- 因此系统类 Skill（`port-inspector`、`system-health`、`installed-software`）的平台探测步骤已删除，
+  Windows 示例全部改为 cmd 原生命令，并写入最小事实集与停止条件。
+
 ### 4.6 事件与审计
 
 `skill.invoked` 事件带 `via` 字段：`explicit`（用户 `/name`）或 `catalog`（模型加载）。
@@ -198,7 +211,7 @@ TUI / Web 只读 `skill_name` / `arguments`，无需改动。
 | `review` | 代码审查，输出严重/建议/可选三级分类 | `read_file` `list_dir` `bash` |
 | `summarize` | 把当前会话整理成人类可读摘要 | `note_save` |
 | `orchestrate` | planner → executor → reviewer 三阶段子 Agent 工作流 | `spawn_agent` `agent_result` `task` |
-| `port-inspector` | 端口占用排查与安全释放建议 | `bash` |
+| `port-inspector` | 端口占用只读排查；仅明确要求时给安全释放建议 | `bash` |
 | `installed-software` | 已安装软件与版本（Windows 注册表优先） | `bash` |
 | `system-health` | CPU / 内存 / 磁盘 / 进程 / 网络 / 电池 / GPU / OS | `bash` |
 

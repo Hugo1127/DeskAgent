@@ -18,6 +18,7 @@ from desk_agent.core.mcp.server import McpServerManager
 from desk_agent.core.memory.loader import load_context_file
 from desk_agent.core.permissions.manager import PermissionManager
 from desk_agent.core.runs import RUNS_DIR, new_run_id
+from desk_agent.core.runtime_env import RuntimeEnvironment, detect_runtime_environment
 from desk_agent.core.session.model import Session
 from desk_agent.core.session.store import SessionStore
 from desk_agent.core.skills.loader import Skill, SkillLoader
@@ -64,6 +65,7 @@ class AgentRunner:
         permission_manager: PermissionManager | None = None,
         mcp_manager: McpServerManager | None = None,
         skill_loader: SkillLoader | None = None,
+        runtime_env: RuntimeEnvironment | None = None,
     ) -> None:
         self._config = config
         self._bus = bus
@@ -74,6 +76,8 @@ class AgentRunner:
         self._permission_manager = permission_manager
         self._mcp_manager = mcp_manager
         self._skill_loader = skill_loader or SkillLoader()
+        # 生产路径由 CoreApp 在启动时探测并传入；直接构造 AgentRunner 时兜底探测一次。
+        self._runtime_env = runtime_env or detect_runtime_environment()
         # 跨 run 共享的后台 subagent 任务注册表
         self._task_registry = BackgroundTaskRegistry()
 
@@ -107,7 +111,7 @@ class AgentRunner:
         for t in [
             ReadFileTool(),
             ReadImageTool(),
-            BashTool(),
+            BashTool(is_windows=self._runtime_env.is_windows),
             WriteFileTool(),
             ListDirTool(),
         ]:
@@ -135,6 +139,7 @@ class AgentRunner:
                         session_id=session_id,
                         depth=0,
                         skill_loader=self._skill_loader,
+                        runtime_env=self._runtime_env,
                     )
                 )
             if _ok("agent_result"):
@@ -198,6 +203,7 @@ class AgentRunner:
             project_context=project_ctx,
             system_prompt_override=system_prompt_override,
             system_prompt_extra=system_prompt_extra,
+            runtime_environment=self._runtime_env,
         )
         prefill_len = len(history)
 

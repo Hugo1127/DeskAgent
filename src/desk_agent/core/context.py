@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from desk_agent.core.runtime_env import RuntimeEnvironment, detect_runtime_environment
+
 
 @dataclass
 class ExecutionContext:
@@ -22,6 +24,9 @@ class ExecutionContext:
     system_prompt_override: str | None = None
     # 显式 /name 触发的 Skill 指令；追加在基础提示之后，不替换基础提示
     system_prompt_extra: str | None = None
+    # core 启动时探测的运行环境；权威信息，即使角色覆盖基础提示也始终注入。
+    # 直接构造 ExecutionContext（测试/独立调用）时兜底探测，生产路径由 CoreApp 启动时注入。
+    runtime_environment: RuntimeEnvironment = field(default_factory=detect_runtime_environment)
 
     # 初始化消息历史，优先使用 session 完整回放内容
     def __post_init__(self) -> None:
@@ -34,6 +39,7 @@ class ExecutionContext:
     # Skill 协议与显式 Skill 指令始终追加，记忆层放在最后
     def system_prompt(self, base: str, skill_protocol: str = "") -> str:
         parts = [self.system_prompt_override if self.system_prompt_override else base]
+        parts.append("\n\n" + self.runtime_environment.render_prompt().strip())
         if skill_protocol:
             parts.append("\n\n" + skill_protocol.strip())
         if self.system_prompt_extra:

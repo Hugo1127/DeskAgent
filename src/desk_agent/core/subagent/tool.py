@@ -13,6 +13,7 @@ from desk_agent.core.events.bus import EventBus
 from desk_agent.core.events.writer import EventWriter
 from desk_agent.core.loop import AgentLoop
 from desk_agent.core.runs import new_run_id
+from desk_agent.core.runtime_env import RuntimeEnvironment, detect_runtime_environment
 from desk_agent.core.skills.loader import SkillLoader
 from desk_agent.core.skills.runtime import SkillRun
 from desk_agent.core.skills.tools import SkillCatalogTool, UseSkillTool
@@ -90,6 +91,7 @@ class SpawnAgentTool(BaseTool):
         session_id: str,
         depth: int = 0,
         skill_loader: SkillLoader | None = None,
+        runtime_env: RuntimeEnvironment | None = None,
     ) -> None:
         self._provider = provider
         self._parent_bus = parent_bus
@@ -101,6 +103,7 @@ class SpawnAgentTool(BaseTool):
         self._session_id = session_id
         self._depth = depth
         self._skill_loader = skill_loader or SkillLoader()
+        self._runtime_env = runtime_env or detect_runtime_environment()
 
     # 派生子 agent，前台时阻塞直到完成并返回结果，后台时立即返回 run_id
     async def invoke(self, params: dict[str, object]) -> ToolResult:
@@ -123,6 +126,7 @@ class SpawnAgentTool(BaseTool):
             goal=p.prompt,
             max_steps=self._max_steps,
             system_prompt_override=profile.system_prompt if profile else None,
+            runtime_environment=self._runtime_env,
         )
 
         child_bus = EventBus()
@@ -241,7 +245,7 @@ class SpawnAgentTool(BaseTool):
             registry.register(UseSkillTool(skill_run, child_bus, child_run_id))
         _all_tools = [
             ReadFileTool(),
-            BashTool(),
+            BashTool(is_windows=self._runtime_env.is_windows),
             WriteFileTool(),
             ListDirTool(),
         ]
@@ -266,6 +270,7 @@ class SpawnAgentTool(BaseTool):
                 session_id=self._session_id,
                 depth=self._depth + 1,
                 skill_loader=self._skill_loader,
+                runtime_env=self._runtime_env,
             )
             if _allowed("spawn_agent"):
                 registry.register(nested)
